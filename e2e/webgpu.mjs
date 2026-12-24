@@ -30,7 +30,7 @@ const sum = () =>
     const n = weft.active;
     return { text: n.text, spans: n.spans.length, aligned: n.spans.every((s) => n.text.slice(s.start, s.end) === s.text), until: n.scoredUntilOffset, toasts: weft.get().toasts.map((t) => t.text), nodes: Object.keys(weft.get().loom.nodes).length };
   });
-const lps = () => page.evaluate(() => weft.active.spans.map((s) => [s.text, s.chosenLogprob]));
+const lps = () => page.evaluate(() => weft.active.spans.map((s) => [s.text, s.chosenLogprob, s.start]));
 
 try {
   await page.goto(url);
@@ -72,11 +72,16 @@ try {
   await page.keyboard.press("ControlOrMeta+Shift+R");
   await page.waitForFunction(() => weft.active.spans[0]?.start === 0);
   await idle();
-  const again = (await lps()).slice(-live.length);
-  assert.deepEqual(again.map((x) => x[0]), live.map((x) => x[0]), "same tokens");
-  const worst = Math.max(...again.map((x, i) => Math.abs(x[1] - live[i][1])));
+  // The model can write two line breaks where reading the text back finds one double break. The text is the same, but
+  // everything after it then has a slightly different context, so compare up to there.
+  const again = new Map((await lps()).map((x) => [x[2], x]));
+  assert.equal((await sum()).text, g.text, "rescoring leaves the text alone");
+  const split = live.findIndex((x) => again.get(x[2])?.[0] !== x[0]);
+  const same = split < 0 ? live : live.slice(0, split);
+  assert.ok(same.length > 0, "the first token written is read back as written");
+  const worst = Math.max(...same.map((x) => Math.abs(x[1] - again.get(x[2])[1])));
   assert.ok(worst < 0.3, `rescoring reproduces the probabilities seen while writing; worst gap ${worst}`);
-  ok(`rescoring agrees with generation (worst gap ${worst.toFixed(4)} nats)`);
+  ok(`rescoring agrees with generation (${same.length} of ${live.length} tokens, worst gap ${worst.toFixed(4)} nats)`);
 
   const nodes = (await sum()).nodes;
   await page.evaluate(() => {

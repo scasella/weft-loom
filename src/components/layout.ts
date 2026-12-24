@@ -47,6 +47,8 @@ export function followKeyboard(): () => void {
   if (!v) return () => {};
   const root = document.documentElement;
   let shape = "";
+  let width = innerWidth;
+  let folded = false;
   let settled: ReturnType<typeof setTimeout> | undefined;
   const reveal = () =>
     requestAnimationFrame(() =>
@@ -63,10 +65,13 @@ export function followKeyboard(): () => void {
     if (mayType && window.scrollY > 0) window.scrollTo(0, 0);
     // Not innerHeight, which Safari shrinks along with the visible part once it has scrolled.
     const full = root.clientHeight;
-    // Folding or unfolding with the keyboard up, Safari 27 reports a height that is too small, even negative.
+    // Folding or unfolding with the keyboard up, Safari 27 then reports a height that is too small, even negative.
     // Measured on an iPhone Duo: 46% of the page or more when right, 39% or less when wrong. Use half instead.
-    // A short page, such as a phone on its side, can truly have less left.
-    const height = v.height > full * (full > 450 ? 0.42 : 0.3) ? v.height : full / 2;
+    // Without a fold a small height is real: a tall keyboard on a small phone. A phone on its side has less left too.
+    if (!mayType) width = innerWidth;
+    folded = mayType && (folded || innerWidth !== width);
+    const least = folded ? full * (full > 450 ? 0.42 : 0.3) : 60;
+    const height = v.height > least ? v.height : full / 2;
     const keyboard = mayType && full - height > 120;
     root.style.setProperty("--app-top", keyboard ? `${v.offsetTop}px` : "0px");
     root.style.setProperty("--app-height", keyboard ? `${height}px` : "100%");

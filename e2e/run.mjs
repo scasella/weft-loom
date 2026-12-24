@@ -394,11 +394,18 @@ const scenarios = {
     await p.getByLabel("Search commands").focus();
     await p.setViewportSize(closed);
     // And folding again, one that is far too small.
+    const appHeight = () => p.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue("--app-height")));
     for (const wrong of [144, 213]) {
       await keyboard(true, wrong);
-      const height = await p.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue("--app-height")));
-      assert.equal(height, closed.height / 2, `a reading of ${wrong} is not believed`);
+      assert.equal(await appHeight(), closed.height / 2, `after a fold, a reading of ${wrong} is not believed`);
     }
+    // Without a fold, a tall keyboard on a small phone can truly leave that little.
+    await keyboard(false);
+    await p.evaluate(() => document.activeElement.blur());
+    await keyboard(false);
+    await p.getByLabel("Search commands").focus();
+    await keyboard(true, 213);
+    assert.equal(await appHeight(), 213, "without a fold, a small height is believed");
     await keyboard(false);
     await p.evaluate(() => window.weft.openPanel(null));
     const before = await p.evaluate(() => {
