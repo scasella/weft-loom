@@ -394,8 +394,11 @@ const scenarios = {
     await p.getByLabel("Search commands").focus();
     await p.setViewportSize(closed);
     // And folding again, one that is far too small.
-    await keyboard(true, 144);
-    assert.ok((await box("#palette-list")).height > 150);
+    for (const wrong of [144, 213]) {
+      await keyboard(true, wrong);
+      const height = await p.evaluate(() => parseFloat(document.documentElement.style.getPropertyValue("--app-height")));
+      assert.equal(height, closed.height / 2, `a reading of ${wrong} is not believed`);
+    }
     await keyboard(false);
     await p.evaluate(() => window.weft.openPanel(null));
     const before = await p.evaluate(() => {

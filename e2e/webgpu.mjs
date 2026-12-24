@@ -56,10 +56,14 @@ try {
   await page.focus(".weft-surface");
   await page.keyboard.type("The lighthouse keeper had not spoken to anyone in eleven days when the radio began to hum.");
   const started = performance.now();
-  await page.keyboard.press("ControlOrMeta+Enter");
-  await page.waitForFunction(() => weft.get().streaming.size > 0);
-  await idle();
-  const g = await sum();
+  let g;
+  // The model may choose to end the text after a few words, or at once. Then press Continue again, as a person would.
+  for (let press = 0; press < 4 && !(g?.spans > 8); press++) {
+    await page.keyboard.press("ControlOrMeta+Enter");
+    await page.waitForFunction(() => weft.get().streaming.size > 0);
+    await idle();
+    g = await sum();
+  }
   assert.ok(g.aligned && g.spans > 8, JSON.stringify(g));
   ok(`writes: ${g.spans} tokens in ${Math.round(performance.now() - started)} ms`);
   console.log(`      ${JSON.stringify(g.text.slice(90))}`);
