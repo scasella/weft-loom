@@ -41,7 +41,7 @@ function Popover({ surface, nodeId, span, mode, textLength }: { surface: EditorS
       };
       const height = place();
       // Keep the token in the strip of text the sheet leaves visible.
-      surface.revealOffset(span.end, height ? height - 40 : undefined);
+      surface.revealOffset(span.end, height ? height + 12 : undefined);
       const again = () => void place();
       window.addEventListener("resize", again);
       return () => window.removeEventListener("resize", again);

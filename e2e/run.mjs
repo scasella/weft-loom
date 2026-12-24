@@ -371,6 +371,28 @@ const scenarios = {
     assert.deepEqual(await look(), blurred);
     assert.equal(blurred[3], true);
 
+    // A keyboard for the search box leaves the text alone; one for the text keeps the lines above the caret in view.
+    const keyboard = (up) => p.evaluate((up) => {
+      const v = window.visualViewport;
+      if (up) Object.defineProperty(v, "height", { value: 270, configurable: true });
+      else delete v.height;
+      v.dispatchEvent(new Event("resize"));
+      return new Promise((r) => setTimeout(r, 200));
+    }, up);
+    const scrolled = () => p.evaluate(() => document.querySelector(".cm-scroller").scrollTop);
+    await p.evaluate(() => { document.activeElement.blur(); window.weft.surface.setSelection(window.weft.active.text.length); document.querySelector(".cm-scroller").scrollTop = 0; window.weft.openPanel("palette"); });
+    await p.getByLabel("Search commands").focus();
+    await keyboard(true);
+    assert.equal(await scrolled(), 0, "searching does not move the text");
+    await keyboard(false);
+    await p.evaluate(() => window.weft.openPanel(null));
+    await p.evaluate(() => window.weft.surface.focus());
+    await keyboard(true);
+    const view = await p.evaluate(() => { const b = document.querySelector("[data-canvas]").getBoundingClientRect(); const s = window.weft.active.spans.findLast((s) => s.text.trim()); return { top: b.top, bottom: b.bottom, last: window.weft.surface.getRectForRange(s.start, s.end).toJSON() }; });
+    assert.ok(view.last.top >= view.top && view.last.bottom <= view.bottom, `the last words stay in view: ${JSON.stringify(view)}`);
+    await keyboard(false);
+    await p.evaluate(() => document.activeElement.blur());
+
     // Unfold: the line being read stays put, and the tools appear on the other half.
     await p.getByRole("button", { name: "Inspect", exact: true }).click();
     const top = () => p.evaluate(() => { const b = document.querySelector("[data-canvas]").getBoundingClientRect(); return window.weft.active.spans.find((s) => window.weft.surface.getRectForRange(s.start, s.end)?.top >= b.top)?.start; });

@@ -53,7 +53,9 @@ export function followKeyboard(): () => void {
     root.style.setProperty("--app-top", keyboard ? `${v.offsetTop}px` : "0px");
     root.style.setProperty("--app-height", keyboard ? `${v.height}px` : "100%");
     root.toggleAttribute("data-keyboard", keyboard);
-    if (keyboard && !was) requestAnimationFrame(() => store.surface?.revealOffset(store.surface.getSelection().start, 110));
+    // Only when the keyboard is for the text, not for a search box or a name.
+    const writing = document.activeElement?.closest("[data-canvas]");
+    if (keyboard && !was && writing) requestAnimationFrame(() => store.surface?.revealOffset(store.surface.getSelection().start, dock.matches ? 72 : 32));
   };
   v.addEventListener("resize", change);
   v.addEventListener("scroll", change);

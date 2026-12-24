@@ -169,9 +169,11 @@ export class CodeMirrorFallbackAdapter implements EditorSurfaceAdapter {
     const at = Math.min(offset, this.view.state.doc.length);
     const box = this.view.scrollDOM;
     const r = this.view.coordsAtPos(at);
-    const bottom = box.getBoundingClientRect().bottom;
-    if (r && r.top > box.getBoundingClientRect().top + 48) {
-      if (r.bottom > bottom - below) box.scrollTop += r.bottom - bottom + below + 64;
+    const { top, bottom } = box.getBoundingClientRect();
+    if (r && r.top > top + 48) {
+      const need = r.bottom - bottom + below;
+      // Go a little further for room to grow, but in a short view not so far that the lines before it leave the top.
+      if (need > 0) box.scrollTop += need + Math.max(0, Math.min(64, r.top - top - need - 96));
     } else this.view.dispatch({ effects: EditorView.scrollIntoView(at, { y: "nearest", yMargin: 120 }) });
   }
   setKeyboard(on: boolean) {
