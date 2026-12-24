@@ -637,6 +637,41 @@ const scenarios = {
     return q;
   },
 
+  async "relief: in the dark the page is calm, and taller words are lighter"() {
+    for (const init of [noOpaqueRange, () => {}]) {
+      const p = await open({ init, context: { viewport: { width: 951, height: 585 }, hasTouch: true, isMobile: true, colorScheme: "dark" } });
+      await p.waitForTimeout(800);
+      const at = await p.evaluate(() => {
+        const em = parseFloat(getComputedStyle(document.querySelector(".cm-scroller, textarea.weft-surface")).fontSize);
+        const b = document.querySelector("[data-canvas]").getBoundingClientRect();
+        const words = [];
+        for (const s of window.weft.active.spans) {
+          const r = window.weft.surface.getRectForRange(s.start, s.end);
+          if (!r || r.width < 30 || r.bottom > b.bottom - 40 || r.top < b.top) continue;
+          words.push({ nats: -s.chosenLogprob, points: [0.2, 0.35, 0.5, 0.65, 0.8].map((k) => [r.left + r.width * k, r.top + r.height / 2 + em * 0.66]) });
+        }
+        const rail = document.querySelector("aside").getBoundingClientRect();
+        const bare = Array.from({ length: 400 }, (_, i) => [rail.right - 190 + (i % 20) * 7.3, rail.top + rail.height * 0.55 + Math.floor(i / 20) * 2.9]);
+        return { words, bare };
+      });
+      const got = await light(p, [...at.bare, ...at.words.flatMap((w) => w.points)]);
+      const bare = got.slice(0, 400);
+      const mean = bare.reduce((a, b) => a + b) / 400;
+      const rough = Math.sqrt(bare.reduce((a, b) => a + (b - mean) ** 2, 0) / 400);
+      assert.ok(rough > 0.2 && rough < 2, `the plaster is felt more than seen: ${rough.toFixed(2)}`);
+      // The middle one of five: a neighbour's shadow may lie across some, and the next line may throw light on others.
+      const top = (from, to) => {
+        const v = at.words.flatMap((w, i) => (w.nats >= from && w.nats < to ? [got.slice(400 + i * 5, 405 + i * 5).sort((a, b) => a - b)[2]] : []));
+        assert.ok(v.length, `words from ${from} to ${to} nats`);
+        return v.reduce((a, b) => a + b) / v.length;
+      };
+      const steps = [mean, top(1.3, 3), top(4, 6), top(7, 99)];
+      for (let i = 1; i < 4; i++) assert.ok(steps[i] > steps[i - 1] + 8, `each step up is lighter: ${steps.map(Math.round)}`);
+      if (init === noOpaqueRange) await p.context().close();
+      else return p;
+    }
+  },
+
   async "relief: tilting the page is only for looking"() {
     const p = await open();
     const before = await state(p);

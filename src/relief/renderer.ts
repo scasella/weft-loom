@@ -24,10 +24,17 @@ export interface Shape {
 type RGB = readonly [number, number, number];
 export interface Palette {
   tile: RGB;
+  /** The top of the tallest tile. In the dark, what stands higher catches more light. */
+  tall: RGB;
   tileShade: RGB;
   shade: RGB;
   shadeAlpha: number;
   glow: number;
+  /**
+   * 0: the coloured sides tint the page around them, as on pale plaster. 1: they light only the edge of the tile and a
+   * thin line along it. Orange thinned out over a dark page is brown.
+   */
+  ember: number;
   ink: RGB;
   sides: Record<Side, RGB>;
 }
@@ -42,11 +49,11 @@ export interface Eye {
 const rgb = (hex: string): RGB => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as unknown as RGB;
 export const PALETTES: Record<"light" | "dark", Palette> = {
   light: {
-    tile: rgb("#f6f3f0"), tileShade: rgb("#aeaeb8"), shade: rgb("#8b919f"), shadeAlpha: 0.72, glow: 1, ink: rgb("#17191c"),
+    tile: rgb("#f6f3f0"), tall: rgb("#f6f3f0"), tileShade: rgb("#aeaeb8"), shade: rgb("#8b919f"), shadeAlpha: 0.72, glow: 1, ember: 0, ink: rgb("#17191c"),
     sides: { surprise: rgb("#ff7a45"), fork: rgb("#5f7ef2"), human: rgb("#7c8798"), override: rgb("#ee3f78"), splice: rgb("#e0a020"), active: rgb("#3566ee") },
   },
   dark: {
-    tile: rgb("#41454b"), tileShade: rgb("#25272b"), shade: rgb("#0c0d10"), shadeAlpha: 0.72, glow: 0.62, ink: rgb("#eceef0"),
+    tile: rgb("#353a40"), tall: rgb("#626973"), tileShade: rgb("#282c31"), shade: rgb("#07080a"), shadeAlpha: 0.78, glow: 0.62, ember: 1, ink: rgb("#eceef0"),
     sides: { surprise: rgb("#ff6a2a"), fork: rgb("#5b82ff"), human: rgb("#93a3ba"), override: rgb("#ff4d88"), splice: rgb("#e6a52a"), active: rgb("#6f9dff") },
   },
 };
@@ -88,7 +95,7 @@ void main(){
 const LIGHT = `
 uniform sampler2D heights, colours, grain;
 uniform vec2 size, sun;
-uniform float drop, top, glow, shadeAlpha;
+uniform float drop, top, glow, shadeAlpha, ember;
 uniform vec3 shade, ink;
 uniform float inked;
 uniform sampler2D words;
@@ -128,9 +135,11 @@ vec4 lit(vec4 c, vec2 p, float z, float dark, vec3 shadeColour, float strength){
   vec4 lo = textureLod(colours, (p + sun * 5.) / size, 2.4) * .6 + textureLod(colours, (p + sun * 14.) / size, 3.6) * .5;
   vec2 zh = textureLod(heights, (p - sun * 6.) / size, 2.6).rg, zl = textureLod(heights, (p + sun * 8.) / size, 2.8).rg;
   float up = clamp(1. - z / max(zh.r / max(zh.g, .06), 1.), 0., 1.), down = clamp(1. - z / max(zl.r / max(zl.g, .06), 1.), 0., 1.);
+  vec4 line = textureLod(colours, (p - sun * 1.6) / size, .9);
+  if (ember > 0.) hi = mix(hi, line * .55 + hi * .16, ember);
   float g = min(.8, hi.a * up * 1.9 * glow) * (1. - dark * .75);
-  if (hi.a > .002) c = c * (1. - g) + vec4(mix(hi.rgb / hi.a, vec3(1.), .4 * glow), 1.) * g;
-  float w = min(.4, lo.a * down * 1.25) * dark;
+  if (hi.a > .002) c = c * (1. - g) + vec4(mix(hi.rgb / hi.a, vec3(1.), .4 * glow * (1. - ember * .6)), 1.) * g;
+  float w = min(.4, lo.a * down * 1.25) * dark * (1. - ember * .8);
   if (lo.a > .002) c = c * (1. - w) + vec4(lo.rgb / lo.a * .55, 1.) * w;
   return c;
 }`;
@@ -187,7 +196,7 @@ void main(){
 const TOP_FS = `#version 300 es
 precision highp float;
 in vec2 at; flat in vec4 vBox; flat in vec4 vBody; flat in vec4 vSide; out vec4 c;
-uniform vec3 tile, tileShade;
+uniform vec3 tile, tall, tileShade;
 uniform float scale, solid;
 ${SDF}
 ${LIGHT}
@@ -197,12 +206,14 @@ void main(){
   cover = max(cover, solid);
   if (cover <= 0.) discard;
   float z = vBody.x;
-  vec3 base = mix(tile, vSide.rgb, vBody.z * .26);
+  float high = clamp(z / ${FULL.toFixed(1)}, 0., 1.);
+  vec3 base = mix(mix(tile, tall, high), vSide.rgb, vBody.z * .26);
   // A soft rounded edge: bright where it turns to the sun, dim where it turns away.
   vec2 e = vec2(.6, 0.);
   vec2 n = vec2(outside(at + e.xy, vBox, vBody.y) - outside(at - e.xy, vBox, vBody.y), outside(at + e.yx, vBox, vBody.y) - outside(at - e.yx, vBox, vBody.y)) / 1.2;
   float edge = smoothstep(-min(2.4, z * .5 + .6), 0., d), facing = dot(n, sun);
   base *= 1. + edge * (facing > 0. ? .10 * facing : .20 * facing);
+  base = mix(base, mix(vSide.rgb, vec3(1.), .25), ember * edge * max(facing, 0.) * (.12 + .75 * high));
   base *= 1. + (textureLod(grain, at / 96., 0.).r - .5) * .05;
   vec4 q = lit(vec4(base, 1.), at, z, blocked(at, z), tileShade * mix(vec3(1.), vSide.rgb, vBody.z * .2), .92);
   c = printed(vec4(min(q.rgb, 1.), 1.), at) * cover;
@@ -448,9 +459,11 @@ export class ReliefRenderer {
       gl.uniform1f(this.at(p, "top"), top);
       gl.uniform1f(this.at(p, "scale"), this.scale);
       gl.uniform1f(this.at(p, "glow"), palette.glow);
+      gl.uniform1f(this.at(p, "ember"), palette.ember);
       gl.uniform1f(this.at(p, "shadeAlpha"), palette.shadeAlpha);
       gl.uniform3fv(this.at(p, "shade"), palette.shade);
       gl.uniform3fv(this.at(p, "tile"), palette.tile);
+      gl.uniform3fv(this.at(p, "tall"), palette.tall);
       gl.uniform3fv(this.at(p, "tileShade"), palette.tileShade);
       gl.uniform1i(this.at(p, "words"), 3);
       gl.uniform1f(this.at(p, "inked"), eye && this.words ? 1 : 0);

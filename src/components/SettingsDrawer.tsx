@@ -26,8 +26,8 @@ export function SettingsDrawer({ engine }: { engine: EngineName | null }) {
   const set = (p: Partial<Settings>) => store.settings(p);
   const sampling = (p: Partial<Settings["sampling"]>) => set({ sampling: { ...s.sampling, ...p } });
   return (
-    <Modal label="Settings" onClose={close} className="my-0 mr-0 ml-auto h-dvh max-h-none w-[min(440px,100vw)] max-w-none overflow-y-auto rounded-none p-0 dock:w-1/2">
-      <header className="sticky top-0 z-10 flex items-center bg-raised px-5 pt-3 pb-2 touch:py-1">
+    <Modal label="Settings" onClose={close} className="my-0 mr-0 ml-auto h-dvh max-h-none w-[min(440px,100vw)] max-w-none overflow-y-auto rounded-none p-0 dock:w-1/2 dock:[[data-theme=dark]_&]:backdrop:bg-black/10">
+      <header className="sticky top-0 z-10 flex items-center card shadow-[inset_1px_1px_1px_var(--rim-lit),inset_-1px_0_2px_var(--rim-dim)] px-5 pt-3 pb-2 touch:py-1">
         <h2 className="text-[17px] font-semibold">Settings</h2>
         <button className="btn ml-auto px-1.5" onClick={close} aria-label="Close settings"><Icon name="close" /></button>
       </header>

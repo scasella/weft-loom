@@ -40,7 +40,7 @@ export const reliefCss = () =>
  * on the ground, --rim-* the lit and the turned-away edge. The HTML export stays flat and uses --canvas instead.
  */
 export const THEME_VARS = {
-  light: `--canvas:#fbfaf9;--chrome:#efeeed;--raised:#f5f3f1;--ink:#17191c;--ink-2:#41474e;--ink-3:#575d65;--line:rgb(60 68 80 / .17);--hover:rgb(60 68 80 / .08);
+  light: `--plaster:var(--plaster-light,none);--canvas:#fbfaf9;--chrome:#efeeed;--raised:#f5f3f1;--ink:#17191c;--ink-2:#41474e;--ink-3:#575d65;--line:rgb(60 68 80 / .17);--hover:rgb(60 68 80 / .08);
 --ground:#d8d7d7;--trough:#cccccd;--cast:#a4a9b2;--cast-soft:rgb(74 84 102 / .34);--sunk:#969ca6;--rim-lit:rgb(255 255 255 / .9);--rim-dim:rgb(92 100 116 / .26);--halo:rgb(255 255 255 / .6);
 --clay:#b9430f;--clay-lit:rgb(255 186 150 / .55);--clay-dim:rgb(80 22 0 / .4);--cord:#474d55;--cord-lit:rgb(255 255 255 / .28);--knot:#ff7a35;
 --accent:#1f4fd0;--accent-ink:#ffffff;--accent-wash:rgb(31 79 208 / .12);--danger:#a81f14;
@@ -49,7 +49,7 @@ export const THEME_VARS = {
 --human:#1f4fd0;--human-wash:rgb(37 99 217 / .09);--override:#c21f63;--override-wash:rgb(194 31 99 / .13);--splice:#8f5c00;--splice-wash:rgb(176 115 0 / .15);
 --unscored:#757c86;--unscored-wash:rgb(120 130 140 / .08);--active-token:rgb(37 99 217 / .22);
 --series-a:#1f4fd0;--series-b:#b9430f;--shadow:3px 3px 5px rgb(62 72 90 / .22),16px 15px 22px -4px rgb(62 72 90 / .36);color-scheme:light`,
-  dark: `--canvas:#17191c;--chrome:#1d2023;--raised:#3a3e44;--ink:#eceef0;--ink-2:#bcc3ca;--ink-3:#9ba4ad;--line:rgb(255 255 255 / .11);--hover:rgb(255 255 255 / .07);
+  dark: `--plaster:var(--plaster-dark,none);--canvas:#17191c;--chrome:#1d2023;--raised:#3a3e44;--ink:#eceef0;--ink-2:#bcc3ca;--ink-3:#9ba4ad;--line:rgb(255 255 255 / .11);--hover:rgb(255 255 255 / .07);
 --ground:#25282c;--trough:#1c1e21;--cast:#141619;--cast-soft:rgb(4 5 7 / .5);--sunk:#0d0e10;--rim-lit:rgb(255 255 255 / .15);--rim-dim:rgb(0 0 0 / .42);--halo:rgb(255 255 255 / .025);
 --clay:#c24d18;--clay-lit:rgb(255 190 150 / .4);--clay-dim:rgb(50 12 0 / .5);--cord:#8a939e;--cord-lit:rgb(255 255 255 / .3);--knot:#ff8a4a;
 --accent:#8fb2ff;--accent-ink:#0f1318;--accent-wash:rgb(143 178 255 / .16);--danger:#ff9a8d;

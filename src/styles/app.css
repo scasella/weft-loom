@@ -272,9 +272,11 @@ input[type="range"]::-moz-range-thumb {
   --lift-3: var(--lift-2), 5px 5px 1px var(--cast), 6px 6px 1px var(--cast), 7px 7px 1.5px var(--cast), 8px 8px 2px var(--cast);
   --carve: inset 1px 1px 0.5px var(--sunk), inset 2px 2px 0.5px var(--sunk), inset 3px 3px 1px var(--cast), inset 4px 4px 1.5px var(--cast), inset 6px 6px 5px var(--cast-soft), 1px 1px 0 var(--halo);
 }
-@utility pop {
-  @apply rounded-2xl;
+@utility card {
   background: var(--plaster, none) 0 0 / 192px, var(--raised);
+}
+@utility pop {
+  @apply rounded-2xl card;
   box-shadow: inset 1px 1px 1px var(--rim-lit), inset -1px -1px 2px var(--rim-dim), var(--shadow);
 }
 @layer components {
@@ -361,6 +363,12 @@ input[type="range"]::-moz-range-thumb {
     @apply size-4.5 rounded-[4px] max-[420px]:size-3.5;
     background: var(--raised);
     box-shadow: var(--rim), calc(var(--h) * -0.35px) calc(var(--h) * -0.35px) calc(var(--h) * 1.1px) rgb(255 112 58 / calc(var(--h) * 0.075)),
+      calc(var(--l) * 0.25) calc(var(--l) * 0.25) 0 var(--cast), calc(var(--l) * 0.5) calc(var(--l) * 0.5) 0.5px var(--cast), calc(var(--l) * 0.75) calc(var(--l) * 0.75) 1px var(--cast), var(--l) var(--l) 1.5px var(--cast);
+  }
+  /* In the dark, tall means lighter with a lit edge, as in the text. */
+  :root[data-theme="dark"] .cube {
+    background: color-mix(in oklab, #626973 calc(var(--h) * 13%), #353a40);
+    box-shadow: inset 1px 1px 0.5px rgb(255 134 84 / calc(0.12 + var(--h) * 0.1)), inset -1px -1px 1.5px var(--rim-dim), -0.5px -0.5px calc(var(--h) * 0.4px) rgb(255 106 42 / calc(var(--h) * 0.08)),
       calc(var(--l) * 0.25) calc(var(--l) * 0.25) 0 var(--cast), calc(var(--l) * 0.5) calc(var(--l) * 0.5) 0.5px var(--cast), calc(var(--l) * 0.75) calc(var(--l) * 0.75) 1px var(--cast), var(--l) var(--l) 1.5px var(--cast);
   }
   /* A cord laid on the card, as long as the token is likely */
