@@ -1,8 +1,8 @@
 # Weft
 
 A local-first loom for language models. Write in a plain text buffer, see where the model was
-unsure, and branch from any token. The editor is one native `<textarea>` with nothing inside it:
-all colour comes from the CSS Custom Highlight API.
+unsure, and branch from any token. Words stand out of the page by how much they surprised the
+model. The editor is still one native `<textarea>` with nothing inside it.
 
 **Try it: https://scasella.github.io/weft-loom/**
 
@@ -16,6 +16,21 @@ npm run dev      # http://127.0.0.1:5173
 It opens on a demo loom that needs no server. The demo replays tokens and probabilities recorded
 from Qwen2.5-1.5B-Instruct. Where you leave the recorded paths, it switches to a small
 simulation and says so.
+
+## Reading the page
+
+The page is plaster, lit from the upper left. A word the model expected lies flat. The less likely a word was,
+the higher its tile stands, the longer its shadow, and the more its orange sides colour the page around it.
+
+| Lens | What stands up |
+|---|---|
+| Surprise | words the model found unlikely, from 1.2 nats up |
+| Fork-Finder | places where another word was nearly as likely; the most open ones stand higher |
+| Provenance | words you chose or wrote, highest where the model disagreed. Text it has not scored lies in a hollow |
+| Clean | nothing |
+
+**Tilt page** (`⌥T`) shows the page from the side. That view is only for looking: click it, press Esc, or start
+typing, and the page lies flat again.
 
 ## Run a model in the tab
 
@@ -93,6 +108,7 @@ On Windows and Linux, use Ctrl for ⌘ and Alt for ⌥.
 | `⌘⇧R` | Rescore edited text |
 | `⌥1` `⌥2` `⌥3` | Surprise, Forks, Provenance |
 | `⌘.` | Clean view |
+| `⌥T` | Tilt the page, or lay it flat |
 | `⌥P` | Pause when the model is unsure |
 | `⌥C`, `⌘\` | Compare branches, show the loom |
 | `⌘K` | All commands |
@@ -107,10 +123,15 @@ standalone HTML viewer.
 
 On a touch screen, tapping a word inspects it. Choose **Write** to type instead.
 
-- **Narrow or upright:** the inspector rises from the bottom, and the rail slides over the text.
-- **Wide, such as an open iPhone Duo:** the text takes the left half and the rail or inspector the right half, so they meet at the hinge.
+| iPhone Duo | Weft |
+|---|---|
+| Closed, like any phone | Every control is along the bottom. The inspector rises over them, and the rail slides over the text |
+| Open or half open | Like a book: the text on the left, the loom, inspector and controls on the right |
+| Open and upright | Like a small laptop: the text above the hinge, everything you touch below it |
 
-Folding or unfolding keeps the line you were reading in view. Safari does not tell pages about the hinge, so Weft goes by screen size and touch alone, and half-open looks the same as flat.
+With the rail open, nothing lies across the hinge. Close it and the text takes the whole screen. Folding or
+unfolding keeps the line you were reading in view, also while you type. Safari does not tell pages about the hinge,
+so Weft works out where it is from the size of the window, and half open looks the same as flat.
 
 On touch screens the in-tab model defaults to the smaller SmolLM2-135M, to go easier on a phone's memory.
 
@@ -124,6 +145,12 @@ textarea's value, which goes straight into a `Highlight`. No spans, sentinels or
 At startup Weft creates a real range on a detached textarea, checks its offsets, and puts it in a
 `Highlight`. It does not look at the browser version. If any step fails, Weft uses CodeMirror, and
 Settings says why. You can also switch engines there and benchmark both. Weft was built against Chrome 159.
+
+The tiles are drawn with WebGL 2 on one canvas behind the text, which stays real text: you can select it, search it
+and have it read aloud. Only the words near the view are measured and drawn. In CodeMirror the canvas scrolls inside the
+editor. A textarea can hold nothing, so there a CSS scroll timeline moves the canvas along with it. Without WebGL 2,
+or while the browser has taken the graphics memory back, Weft paints the same lenses as colours with the CSS Custom
+Highlight API.
 
 Token geometry comes from `OpaqueRange.getClientRects()` and `caretPositionFromPoint()`. If those are
 missing, a hidden copy of the text is laid out on demand and then removed.
@@ -144,14 +171,15 @@ With 10,000 tokens, in headless Chrome 159 on an Apple silicon Mac:
 
 | | OpaqueRange | CodeMirror |
 |---|---|---|
-| Move a fork threshold | 1.2 ms | 2.6 ms |
-| Switch lens | 2.6 ms | 8.8 ms |
-| Append a token | 2.8 ms | 1.6 ms |
-| Find a token by offset | 0.10 µs | 0.09 µs |
-| DOM nodes in the editor | 0 | 787 |
+| Move a fork threshold | 1.2 ms | 2.7 ms |
+| Switch lens | 2.8 ms | 8.8 ms |
+| Append a token | 2.8 ms | 2.4 ms |
+| Find a token by offset | 0.10 µs | 0.08 µs |
+| DOM nodes in the editor | 0 | 518 |
 
-These are script times. Chrome's own repaint comes after: an early probe saw 60–90 ms for a lens switch
-at this size, so very long documents can drop frames.
+These are script times. Chrome's own painting comes after. Scrolling that much text at 120 frames a second, CodeMirror
+kept up. The textarea drops a few frames each time the tiles' canvas moves on, about once a screen, because Chrome then
+paints all of its text again (33 ms). Moving a fork threshold also takes it a few frames, with or without the tiles.
 
 ## Good to know
 
@@ -162,5 +190,5 @@ at this size, so very long documents can drop frames.
 
 ## Layout
 
-`src/loom` branching, spans and lenses · `src/engine` the two text engines · `src/providers` servers and
+`src/loom` branching, spans and lenses · `src/relief` the raised words · `src/engine` the two text engines · `src/providers` servers and
 logprob formats · `src/state` the store · `src/components` the interface · `server` the relay

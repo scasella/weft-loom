@@ -77,6 +77,15 @@ async function light(p, points) {
     return points.map(([x, y]) => { const d = c.getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data; return Math.round((d[0] + d[1] + d[2]) / 3); });
   }, [png.toString("base64"), points]);
 }
+/** A picture of a part of the page once it has stopped changing: the status line fills in late on a busy machine. */
+async function still(p, clip) {
+  for (let last = await p.screenshot({ clip }), i = 0; ; i++) {
+    await p.waitForTimeout(250);
+    const now = await p.screenshot({ clip });
+    if (now.equals(last) || i > 12) return now;
+    last = now;
+  }
+}
 /** Lightness of the tiles of visible, surprising words, just above their letters, and of the bare page beside the text. */
 async function tiles(p) {
   const at = await p.evaluate(() => {
@@ -545,13 +554,17 @@ const scenarios = {
       await p.waitForTimeout(700);
       const flat = await tiles(p);
       assert.ok(flat.raised.filter((v) => v > flat.page + 12).length === 0, `clean lies flat: ${flat.raised} on ${flat.page}`);
-      await p.evaluate(() => window.weft.setLens("surprise"));
+      await p.evaluate(() => { window.weft.setLens("surprise"); document.querySelector(".cm-scroller, textarea.weft-surface").scrollTop = 0; });
       await p.waitForTimeout(500);
       // Text that goes on below the page must not show through on the controls.
       const clip = await p.evaluate(() => { const b = document.querySelector("[data-canvas]").getBoundingClientRect(); return { x: 0, y: b.bottom, width: b.width, height: innerHeight - b.bottom }; });
-      const on = await p.screenshot({ clip });
+      const below = await p.evaluate(() => { const s = window.weft.active.spans.findLast((s) => s.chosenLogprob < -3); return window.weft.surface.getRectForRange(s.start, s.end)?.top ?? Infinity; });
+      assert.ok(below > clip.y, "there are raised words below the page");
+      const on = await still(p, clip);
       await p.addStyleTag({ content: ".weft-relief { visibility: hidden }" });
-      assert.ok(on.equals(await p.screenshot({ clip })), "no tiles on the controls");
+      const off = await still(p, clip);
+      if (!on.equals(off)) for (const [n, png] of [["on", on], ["off", off]]) fs.writeFileSync(path.join(out, `controls-${n}.png`), png);
+      assert.ok(on.equals(off), "no tiles on the controls: see controls-on.png and controls-off.png");
     }
     return last;
   },

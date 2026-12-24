@@ -63,10 +63,10 @@ function Running() {
   const others = useStore((s) => s.streaming.size - (s.streaming.has(s.loom.activeId) ? 1 : 0));
   if (!others) return null;
   return (
-    <button className="btn" onClick={() => store.stopAll()} title="Stop all generation" aria-label={`${others} more running. Stop all`}>
+    <button className="btn shrink-0" onClick={() => store.stopAll()} title="Stop all generation" aria-label={`${others} more running. Stop all`}>
       <span className="streaming-dot size-2 rounded-full bg-(--clay)" />
       {others}
-      <span className="touch:hidden">more running</span>
+      <span className="whitespace-nowrap max-[1120px]:hidden touch:hidden">more running</span>
     </button>
   );
 }
@@ -127,10 +127,12 @@ export function Header() {
   if (layout === "float")
     return (
       <header className="grid h-(--head) shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 pr-4 pl-5.5 max-[1120px]:grid-cols-[minmax(0,1fr)_auto_auto] max-[900px]:gap-2 max-[900px]:px-3">
-        <Title />
+        <div className="flex min-w-0 items-center gap-3">
+          <Title />
+          <Running />
+        </div>
         <Lenses className="max-[900px]:[&_button]:px-2.5" />
         <div className="flex items-center justify-end gap-3 max-[900px]:gap-1.5">
-          <Running />
           <span className="max-[1040px]:hidden"><AutoPause /></span>
           <span className="min-[1041px]:hidden"><AutoPause compact /></span>
           <Continue className="min-w-[132px] max-[900px]:min-w-0" />
@@ -402,7 +404,7 @@ export function StatusBar({ engine }: { engine: EngineName | null }) {
 export function Toasts() {
   const toasts = useStore((s) => s.toasts);
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex flex-col items-center gap-3 px-4 touch:bottom-[calc(var(--foot)+64px)] dock:left-1/2" role="status" aria-live="polite">
+    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex flex-col items-center gap-3 px-4 touch:bottom-[calc(var(--foot)+148px)] halves:bottom-[calc(var(--foot)+64px)] dock:left-1/2 short:bottom-[calc(var(--foot)+64px)] typing:bottom-[calc(var(--foot)+64px)]" role="status" aria-live="polite">
       {toasts.map((t) => (
         <div key={t.id} className="pop pointer-events-auto flex max-w-[min(560px,100%)] items-start gap-3 py-2 pr-2 pl-3.5" data-tone={t.tone} data-testid="toast">
           {t.tone === "error" && <span className="mt-0.5 font-semibold text-danger">Error</span>}

@@ -43,8 +43,8 @@ export function exportHtml(title: string, node: LoomNode, thresholds: Thresholds
 <style>
 ${themeCss()}
 ${highlightCss(["highlight"])}
-body{margin:0;background:var(--canvas);color:var(--ink);font:13px/1.5 -apple-system,"Segoe UI",system-ui,sans-serif}
-header{position:sticky;top:0;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;padding:10px 20px;background:var(--canvas);border-bottom:1px solid var(--line)}
+body{margin:0;background:var(--ground);color:var(--ink);font:13px/1.5 -apple-system,"Segoe UI",system-ui,sans-serif}
+header{position:sticky;top:0;display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;padding:10px 20px;background:var(--ground);border-bottom:1px solid var(--line)}
 h1{font-size:14px;font-weight:600;margin:0}
 nav{display:flex;gap:2px}
 button{font:inherit;border:0;border-radius:6px;padding:4px 10px;background:none;color:var(--ink-2);cursor:pointer}
