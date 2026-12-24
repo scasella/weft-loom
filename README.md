@@ -26,8 +26,10 @@ the higher its tile stands, the longer its shadow, and the more its orange sides
 |---|---|
 | Surprise | words the model found unlikely, from 1.2 nats up |
 | Fork-Finder | places where another word was nearly as likely; the most open ones stand higher |
-| Provenance | words you chose or wrote, highest where the model disagreed. Text it has not scored lies in a hollow |
+| Provenance | words you chose or wrote, highest where the model disagreed |
 | Clean | nothing |
+
+Text the model has not scored lies in a shallow hollow, in every lens but Clean.
 
 **Tilt page** (`⌥T`) shows the page from the side. That view is only for looking: click it, press Esc, or start
 typing, and the page lies flat again.

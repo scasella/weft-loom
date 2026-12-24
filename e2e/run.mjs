@@ -107,7 +107,6 @@ const NO_WEBGL = () => {
   const real = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (type, ...rest) { return type === "webgl2" ? null : real.call(this, type, ...rest); };
 };
-const NO_OPAQUE = () => delete HTMLTextAreaElement.prototype.createValueRange;
 
 /** The centre of every visible token must map back to that token. */
 const roundTrip = (p) =>
@@ -536,7 +535,7 @@ const scenarios = {
 
   async "relief: surprising words stand up, and stay under their words while the text scrolls"() {
     let last;
-    for (const init of [undefined, NO_OPAQUE]) {
+    for (const init of [undefined, noOpaqueRange]) {
       if (last) await last.context().close();
       const p = (last = await open({ init, context: { viewport: { width: 1000, height: 700 } } }));
       const up = async (when) => {
@@ -569,6 +568,39 @@ const scenarios = {
     return last;
   },
 
+  async "relief: tiles stay under their words in a long text, while CodeMirror revises its guesses of the heights"() {
+    const p = await open({ init: noOpaqueRange, context: { viewport: { width: 951, height: 585 }, hasTouch: true, isMobile: true } });
+    await p.evaluate(async () => {
+      const l = structuredClone(window.weft.get().loom);
+      const r = l.nodes[l.rootId];
+      const spans = [];
+      let text = "";
+      // Paragraphs of very different lengths, so that the guesses are wrong
+      for (let k = 0; spans.length < 10000; k++) {
+        for (const s of r.spans) spans.push({ ...s, start: s.start + text.length, end: s.end + text.length, index: spans.length });
+        text += r.text + [" ", "\n\n", " ", " ", "\n"][k % 5];
+      }
+      const node = { ...r, text: text.slice(0, spans.at(-1).end), spans, childrenIds: [], scoredUntilOffset: spans.at(-1).end };
+      await window.weft.importFile(new File([JSON.stringify({ format: "weft.loom", ...l, id: "long", nodes: { [r.id]: node }, activeId: r.id })], "long.loom.json"));
+    });
+    assert.ok((await state(p)).spans > 10000);
+    const height = () => p.evaluate(() => document.querySelector(".cm-scroller").scrollHeight);
+    const scroll = (by, times) => p.evaluate(async ([by, times]) => {
+      const c = document.querySelector(".cm-scroller");
+      for (let i = 0; i < times; i++) { c.scrollTop += by; await new Promise(requestAnimationFrame); }
+    }, [by, times]);
+    const first = await height();
+    for (const [what, by, times] of [["down in steps", 90, 70], ["after a jump", 20000, 1], ["back up", -70, 40]]) {
+      await scroll(by, times);
+      await p.waitForTimeout(500);
+      const { page, raised } = await tiles(p);
+      const lit = raised.filter((v) => v > page + 12).length;
+      assert.ok(raised.length >= 5 && lit >= raised.length * 0.8, `${what}: ${lit} of ${raised.length} words have their tile`);
+    }
+    assert.notEqual(await height(), first, "the heights were revised on the way");
+    return p;
+  },
+
   async "relief: without WebGL, or when its memory is taken away, colour says the same"() {
     const p = await open({ init: NO_WEBGL });
     assert.equal(await p.evaluate(() => "relief" in document.documentElement.dataset), false);
@@ -579,13 +611,21 @@ const scenarios = {
     assert.equal(await p.evaluate(() => window.weft.get().tilted), false);
     await p.context().close();
 
+    // iOS does this to pages in the background, as often as it likes, so the tiles must come back every time.
     const q = await open();
-    await q.evaluate(() => {
-      const c = document.querySelector(".weft-relief canvas");
-      c.getContext("webgl2").getExtension("WEBGL_lose_context").loseContext();
-    });
-    await q.waitForFunction(() => !("relief" in document.documentElement.dataset));
-    await q.waitForFunction(() => "relief" in document.documentElement.dataset && document.querySelectorAll(".weft-relief canvas").length === 1);
+    const lose = async (sel) => {
+      await q.evaluate((s) => document.querySelector(s).getContext("webgl2").getExtension("WEBGL_lose_context").loseContext(), sel);
+      await q.waitForFunction(() => !("relief" in document.documentElement.dataset));
+      await q.waitForFunction(() => "relief" in document.documentElement.dataset && document.querySelectorAll(".weft-relief canvas").length === 1);
+    };
+    for (let i = 0; i < 4; i++) {
+      await q.waitForTimeout(2100);
+      await lose(".weft-relief canvas");
+    }
+    await q.getByTestId("tilt").click();
+    await q.waitForTimeout(800);
+    await lose(".weft-side");
+    assert.equal(await q.locator(".weft-side").count(), 0, "a page seen from the side lies flat rather than going blank");
     await q.waitForTimeout(500);
     const { page, raised } = await tiles(q);
     assert.ok(raised.filter((v) => v > page + 12).length >= raised.length * 0.8, "the tiles come back");
@@ -657,7 +697,7 @@ const scenarios = {
     let last;
     for (const [width, height] of [[844, 390], [932, 430], [320, 568], [375, 667]]) {
       if (last) await last.context().close();
-      const p = (last = await open({ init: NO_OPAQUE, context: { viewport: { width, height }, hasTouch: true, isMobile: true } }));
+      const p = (last = await open({ init: noOpaqueRange, context: { viewport: { width, height }, hasTouch: true, isMobile: true } }));
       const seen = await p.evaluate(() => ({
         text: document.querySelector("[data-canvas]").getBoundingClientRect().height / innerHeight,
         covered: !!document.querySelector("aside") && document.querySelector("aside").getBoundingClientRect().left < document.querySelector("main").getBoundingClientRect().right,

@@ -60,6 +60,7 @@ function bindSurface(surface: EditorSurfaceAdapter): () => void {
 /** Raises the words. Without WebGL the colour washes stay, and say the same thing. */
 function raiseWords(surface: EditorSurfaceAdapter, host: HTMLElement): () => void {
   let layer: ReliefLayer | null = null;
+  let since = 0;
   let tries = 3;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const sync = () => {
@@ -75,10 +76,12 @@ function raiseWords(surface: EditorSurfaceAdapter, host: HTMLElement): () => voi
     try {
       layer = new ReliefLayer(surface, host, () => {
         layer = null;
-        tries--;
+        // iOS takes the memory of pages in the background, any number of times. Only give up on a device that never keeps it.
+        tries = performance.now() - since > 2000 ? 3 : tries - 1;
         store.setRaised(false);
         timer = setTimeout(raise, 500);
       });
+      since = performance.now();
       store.setRaised(true);
       sync();
     } catch {

@@ -116,6 +116,7 @@ export class ReliefLayer {
       }
       this.side.canvas.className = "weft-side";
       this.side.canvas.setAttribute("aria-hidden", "true");
+      this.side.canvas.addEventListener("webglcontextlost", this.lost);
       this.host.append(this.side.canvas);
       this.stale = true;
     }
@@ -124,6 +125,7 @@ export class ReliefLayer {
 
   /** Takes the view from the side away once the page lies flat. */
   private lay() {
+    this.side?.canvas.removeEventListener("webglcontextlost", this.lost);
     this.side?.destroy();
     this.side = null;
     this.host.classList.remove("tilted");
