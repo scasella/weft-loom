@@ -32,6 +32,11 @@ the higher its tile stands, the longer its shadow, and the more its orange sides
 Text the model has not scored lies in a shallow hollow, in every lens but Clean.
 In the dark theme a taller word is also lighter, because shadows alone say little on a dark page.
 
+Motion shows what changed, twice. When you switch branches, the words both share do not move. The old tiles after them
+sink, then the new ones rise. The page only scrolls if the place where the branches part is out of view. When you change
+the lens, every tile goes straight to its new height and colour. Both are over in a third of a second, and with reduced
+motion they are there at once.
+
 **Tilt page** (`⌥T`) shows the page from the side. That view is only for looking: click it, press Esc, or start
 typing, and the page lies flat again.
 

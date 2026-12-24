@@ -50,6 +50,8 @@ export class ReliefLayer {
   private wide = 0;
   /** What the next picture is the first of */
   private next: "branch" | "lens" | null = null;
+  /** Where the page stood before another branch was put on it, as the page may be scrolled to show what is new */
+  private stood = 0;
   /** A change on its way: what the tiles were before, by key, and how long the text was when it began */
   private change: { to: "branch" | "lens"; since: number; from: Map<number, Tile>; upto: number } | null = null;
   /** Tiles of the branch before, sinking into the page. Their places are in the whole scrolling content. */
@@ -136,8 +138,10 @@ export class ReliefLayer {
     this.tend();
     const text = was?.node.text !== scene.node.text || was.node.spans !== scene.node.spans;
     if (text) this.stale = true;
-    if (was && was.turn !== scene.turn) this.next = "branch";
-    else if (was && was.lens !== scene.lens) this.next ??= "lens";
+    if (was && was.turn !== scene.turn) {
+      if (this.next !== "branch") this.stood = this.surface.scroller.scrollTop;
+      this.next = "branch";
+    } else if (was && was.lens !== scene.lens) this.next ??= "lens";
     // The reader has moved on to something else. The tiles go there from where they are.
     else if (was?.active !== scene.active || was.thresholds !== scene.thresholds) this.change = null;
     // Much of what the app keeps, such as whether the text is saved, does not show here.
@@ -376,7 +380,8 @@ export class ReliefLayer {
 
   /**
    * Another branch is on the page. Tiles of words that both share stay as they are. The others of the old branch sink
-   * where they stand, and those of the new one rise from the page, even where one happens to lie just as an old one did.
+   * where they stand, if the reader has seen them there. Those of the new one rise from the page, even where one happens
+   * to lie just as an old one did.
    */
   private turn(now: number, old: { pieces: Piece[]; top: number; text: string; wide: number }) {
     const { heights } = this;
@@ -390,6 +395,8 @@ export class ReliefLayer {
     };
     const stay = new Map<number, number>();
     const from = new Map<number, Tile>();
+    const above = this.stood - old.top;
+    const below = above + this.host.clientHeight;
     const known = new Set(old.pieces.map(id));
     for (const p of this.pieces) {
       const same = id(p);
@@ -406,7 +413,7 @@ export class ReliefLayer {
       if (!was) continue;
       const key = stay.get(id(p) ?? NaN);
       if (key !== undefined) from.set(key, was);
-      else if (old.wide === this.wide) ghosts.push({ x: p.x, y: p.y + old.top, w: p.w, h: p.h, z: was.h * this.em, side: was.side, tint: was.tint, colour: was.colour });
+      else if (old.wide === this.wide && p.y + p.h > above && p.y < below) ghosts.push({ x: p.x, y: p.y + old.top, w: p.w, h: p.h, z: was.h * this.em, side: was.side, tint: was.tint, colour: was.colour });
     }
     this.ghosts = ghosts;
     this.sinking = now;

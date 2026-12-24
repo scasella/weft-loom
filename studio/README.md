@@ -15,11 +15,11 @@ The light is the app's own direction, a sun 4.2° wide, and a sky that gives 34 
 
 `studio/surfaces.py` models the plaster and the glaze in Blender and bakes them to seamless maps of slope, occlusion and roughness. In the live shader, tuned to be as smooth as the render, they differed from the plain tile by 0.4 to 0.6 ΔE on average at reading size. That did not pay for a 30 KB download and a second drawing when it arrives. What stayed is the lesson that the old grain on the tiles was too rough.
 
-## Motion, as clips only
+## Motion
 
-Four moments, each restrained and bold: a word landing, switching branches, changing lens, opening the Duo. None of it is in the app.
+Four moments as clips, each restrained and bold: a word landing, switching branches, changing lens, opening the Duo. The restrained branch and lens are in the app, with the same times: `src/relief/glide.ts`. One thing differs. In the clips the letters fade from one branch to the other. In the app they change at once, so nobody waits to read and they never lose contrast.
 
 1. `node studio/capture.mjs <captures> moments` also writes down the pages the clips end on.
-2. `studio/moments.py` says what lies where after t milliseconds. It is plain arithmetic, so the app could use the same numbers.
+2. `studio/moments.py` says what lies where after t milliseconds. It is plain arithmetic, so the app can use the same numbers.
 3. `Blender -b --factory-startup --python studio/motion.py -- <captures> <frames> word-restrained …` renders the pictures it does not have yet. Run one at a time: three at once took so much of a Mac's memory and graphics that Safari in the simulator gave up on the page.
 4. `python3 studio/clips.py <captures> <frames> <out>` lays the app's own letters over them and makes each clip, at real speed and then at a quarter of it.
