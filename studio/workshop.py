@@ -17,7 +17,7 @@ SKY = (0.34, 0.38, 0.435)  # what a point in full shadow still gets, of 1 in the
 # --- The family. Heights in px.
 EDGE = 2.0      # radius of every rounded edge
 GROOVE = 4.0    # depth of every groove
-KEY, CLAY, CHIP = 5.0, 7.0, 2.5
+KEY, CLAY, CHIP, DOWN = 5.0, 7.0, 2.5, 2.2
 HOLLOW = 2.6
 
 def lin(h):
@@ -305,7 +305,7 @@ def furnish(d, t, page, tiles, glass, cords, holes):
         if k in ("trough", "field"):
             holes.append(groove(page, x, y, w, h, 12 if k == "field" else h / 2, GROOVE, c["trough"], c["page"]))
         elif k == "key":
-            slab(tiles, x, y, w, h, h / 2, KEY, mixed(c["key"], off), foot=-GROOVE if inside else 0)
+            slab(tiles, x, y, w, h, h / 2, DOWN if o.get("down") else KEY, mixed(c["key"], off), foot=-GROOVE if inside else 0)
         elif k == "clay":
             slab(tiles, x, y, w, h, h / 2, CLAY, c["clay"])
         elif k == "chip":
@@ -322,7 +322,7 @@ def furnish(d, t, page, tiles, glass, cords, holes):
             r, mid = min(13, h / 2 - 2), y + h / 2
             holes.append(groove(page, x, mid - 3, w, 6, 3, 3.0, c["trough"], c["page"], lip=0.7))
             at = x + r + (w - 2 * r) * o["fill"]
-            cord(cords, [(x + 3, mid), (at, mid)], 2.1, -1.6, c["live"])
+            cord(cords, [(x + 3, mid), (at, mid)], 2.1, -1.6, c["accent"])
             pebble(glass, at, mid, r, 6.2, 1.5, c["ball"])
         elif k == "bar":
             cord(cords, [(x + h / 2, y + h / 2), (x + max(w, h + 0.1) - h / 2, y + h / 2)], h / 2, h * 0.2, c["live"] if o.get("fork") else c["cord"])

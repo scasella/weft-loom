@@ -16,6 +16,11 @@ def compose(render, letters, page, theme, out=None, plate=None):
         l = l.resize((w, h), Image.LANCZOS)
     l = np.asarray(l).astype(float)
     al = l[..., 3:] / 255
+    if d.get("sheet"):
+        im = Image.fromarray(np.clip(a * (1 - al) + l[..., :3] * al + 0.5, 0, 255).astype(np.uint8))
+        if out:
+            im.save(out)
+        return im
     p = d["pane"]
     ground = np.array(GROUND[theme], float)
     if plate is not None:

@@ -185,15 +185,15 @@ button {
   cursor: help;
 }
 
-/* A groove with a ball in it */
+/* A groove with a thin cord in it, up to a ball */
 input[type="range"] {
   appearance: none;
   height: 22px;
   background: transparent;
   cursor: pointer;
-  --groove: linear-gradient(to right, var(--accent) var(--fill, 50%), var(--trough) var(--fill, 50%));
-  --carved: inset 1px 1px 2px var(--sunk), 0 1px 0 var(--halo);
-  --ball: radial-gradient(circle at 35% 30%, #fff, #eceae8 45%, #c3c3c7 100%);
+  --groove: linear-gradient(rgb(255 255 255 / 0.3), transparent 45%, rgb(0 0 0 / 0.34)) 0 50% / var(--fill, 50%) 4px no-repeat, linear-gradient(var(--accent), var(--accent)) 0 50% / var(--fill, 50%) 4px no-repeat,
+    linear-gradient(var(--sunk) 3px, var(--trough) 3.5px);
+  --carved: 0 1px 0 var(--lip);
 }
 input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
@@ -208,7 +208,7 @@ input[type="range"]::-webkit-slider-thumb {
   margin-top: -6px;
   border-radius: 50%;
   background: var(--ball);
-  box-shadow: 1px 1px 1px var(--cast), 3px 3px 3px var(--cast-soft);
+  box-shadow: var(--ball-lift);
 }
 input[type="range"]::-moz-range-track {
   height: 6px;
@@ -222,7 +222,7 @@ input[type="range"]::-moz-range-thumb {
   border: 0;
   border-radius: 50%;
   background: var(--ball);
-  box-shadow: 1px 1px 1px var(--cast), 3px 3px 3px var(--cast-soft);
+  box-shadow: var(--ball-lift);
 }
 
 /* Touch: finger-sized controls, and nothing under 16px that can take focus, because iOS zooms in on it. */
@@ -262,15 +262,25 @@ input[type="range"]::-moz-range-thumb {
 }
 
 /*
- * The controls stand in the same light as the words: the sun is up and to the left, and a shadow is about as long
- * across as the thing is tall. Stacked hard shadows draw the whole side of the shadow, where one would look detached.
+ * The controls come from the same workshop as the words, and stand in the same light. The sun is up and to the left, and
+ * a shadow is about as long across as the thing is tall. Every edge is rounded by 2px, every groove is 4px deep, a
+ * key stands 5px high and the main one 7px. studio/workshop.py builds the same parts as solids.
+ * Stacked hard shadows draw the whole side of the shadow, where one would look detached.
  */
 :root {
-  --rim: inset 1px 1px 0.5px var(--rim-lit), inset -1px -1px 1.5px var(--rim-dim), -1px -1px 3px var(--halo);
-  --lift-1: 1px 1px 0 var(--cast), 2px 2px 1px var(--cast);
-  --lift-2: 1px 1px 0 var(--cast), 2px 2px 0 var(--cast), 3px 3px 0.5px var(--cast), 4px 4px 1px var(--cast);
-  --lift-3: var(--lift-2), 5px 5px 1px var(--cast), 6px 6px 1px var(--cast), 7px 7px 1.5px var(--cast), 8px 8px 2px var(--cast);
-  --carve: inset 1px 1px 0.5px var(--sunk), inset 2px 2px 0.5px var(--sunk), inset 3px 3px 1px var(--cast), inset 4px 4px 1.5px var(--cast), inset 6px 6px 5px var(--cast-soft), 1px 1px 0 var(--halo);
+  --rim: inset 1px 1px 1px var(--rim-lit), inset -1.5px -1.5px 1.5px var(--rim-dim), -2px -2px 5px var(--halo);
+  --lift-1: 1px 1px 0 var(--cast-near), 2px 2px 0.5px var(--cast);
+  --lift-2: 2px 2px 0 var(--cast-near), 3.5px 3.5px 0 var(--cast), 5px 5px 0.8px var(--cast);
+  --lift-3: 2px 2px 0 var(--cast-near), 4px 4px 0 var(--cast), 5.5px 5.5px 0.5px var(--cast), 7px 7px 1px var(--cast);
+  /* From the floor of a groove, 4px further down */
+  --lift-low: 2px 2px 0 var(--cast-low), 4px 4px 0 var(--cast-low), 6px 6px 0 var(--cast-low), 7.5px 7.5px 0.5px var(--cast-low), 9px 9px 1px var(--cast-low);
+  --ball: radial-gradient(circle at 34% 30%, #fff 0 18%, #f0eeec 48%, #c6c6ca 82%, #a5a7ad 100%);
+  --ball-lift: 2px 2px 0 var(--cast-near), 4px 4px 0.5px var(--cast), 6px 6px 1.2px var(--cast);
+}
+/* A hollow: the lip throws a hard edge onto the floor, and the far wall catches the sun. */
+:root,
+.toggle {
+  --carve: inset 2px 2px 0 var(--sunk), inset 4px 4px 0.8px var(--sunk), inset -1.5px -1.5px 1px var(--lip), 1px 1px 0.5px var(--lip), -0.5px -0.5px 0.5px var(--rim-dim);
 }
 @utility card {
   background: var(--plaster, none) 0 0 / 192px, var(--raised);
@@ -304,10 +314,10 @@ input[type="range"]::-moz-range-thumb {
   .clay {
     @apply h-11 px-5 text-[16px] font-semibold text-white;
     background: var(--clay);
-    box-shadow: inset 1px 1px 1px var(--clay-lit), inset -1px -1px 2px var(--clay-dim), var(--lift-3);
+    box-shadow: inset 1px 1px 1px var(--clay-lit), inset -1.5px -1.5px 1.5px var(--clay-dim), -2px -2px 5px var(--clay-halo), var(--lift-3);
   }
   .clay:active:not(:disabled) {
-    box-shadow: inset 1px 1px 1px var(--clay-lit), inset -1px -1px 2px var(--clay-dim), var(--lift-1);
+    box-shadow: inset 1px 1px 1px var(--clay-lit), inset -1.5px -1.5px 1.5px var(--clay-dim), var(--lift-1);
     translate: 3px 3px;
   }
   .trough {
@@ -330,23 +340,30 @@ input[type="range"]::-moz-range-thumb {
     z-index: -1;
     border-radius: 99px;
     background: var(--raised);
-    box-shadow: var(--rim), var(--lift-2);
+    box-shadow: var(--rim), var(--lift-low);
+    /* Its shadow stays on the floor of the groove. */
+    clip-path: inset(-4px -14px -4px -4px);
+  }
+  .trough-key:last-child::before {
+    clip-path: inset(-4px round 99px);
   }
   .trough-key {
     isolation: isolate;
   }
   .toggle {
-    @apply relative h-6 w-11 shrink-0 rounded-full;
+    @apply relative h-6 w-11 shrink-0 overflow-clip rounded-full;
     background: var(--trough);
     box-shadow: var(--carve);
   }
   .toggle::after {
     content: "";
     @apply absolute top-1 left-1 size-4 rounded-full;
-    background: radial-gradient(circle at 35% 30%, #fff, #eceae8 45%, #c3c3c7 100%);
-    box-shadow: 1px 1px 1px var(--cast), 3px 3px 2px var(--cast);
+    background: var(--ball);
+    box-shadow: 2px 2px 0 var(--sunk), 4px 4px 0.5px var(--sunk), 6px 6px 1.2px var(--sunk);
   }
   [aria-pressed="true"] > .toggle {
+    --sunk: var(--clay-sunk);
+    --lip: var(--clay-lit);
     background: var(--clay);
   }
   [aria-pressed="true"] > .toggle::after {
@@ -362,23 +379,24 @@ input[type="range"]::-moz-range-thumb {
     --l: calc(var(--h) * 1.5px);
     @apply size-4.5 rounded-[4px] max-[420px]:size-3.5;
     background: var(--raised);
-    box-shadow: var(--rim), calc(var(--h) * -0.35px) calc(var(--h) * -0.35px) calc(var(--h) * 1.1px) rgb(255 112 58 / calc(var(--h) * 0.075)),
-      calc(var(--l) * 0.25) calc(var(--l) * 0.25) 0 var(--cast), calc(var(--l) * 0.5) calc(var(--l) * 0.5) 0.5px var(--cast), calc(var(--l) * 0.75) calc(var(--l) * 0.75) 1px var(--cast), var(--l) var(--l) 1.5px var(--cast);
+    --glazed: inset 0.75px 0.75px 0 rgb(var(--glaze-lit) / calc(var(--h) * 0.13)), inset -0.75px -0.75px 0 rgb(var(--glaze-dim) / calc(var(--h) * 0.13));
+    box-shadow: var(--glazed), var(--rim), calc(var(--h) * -0.35px) calc(var(--h) * -0.35px) calc(var(--h) * 1.1px) rgb(255 112 58 / calc(var(--h) * 0.06)),
+      calc(var(--l) * 0.25) calc(var(--l) * 0.25) 0 var(--cast-near), calc(var(--l) * 0.5) calc(var(--l) * 0.5) 0.5px var(--cast), calc(var(--l) * 0.75) calc(var(--l) * 0.75) 1px var(--cast), var(--l) var(--l) 1.5px var(--cast);
   }
   /* In the dark, tall means lighter with a lit edge, as in the text. */
   :root[data-theme="dark"] .cube {
     background: color-mix(in oklab, #626973 calc(var(--h) * 13%), #353a40);
-    box-shadow: inset 1px 1px 0.5px rgb(255 134 84 / calc(0.12 + var(--h) * 0.1)), inset -1px -1px 1.5px var(--rim-dim), -0.5px -0.5px calc(var(--h) * 0.4px) rgb(255 106 42 / calc(var(--h) * 0.08)),
-      calc(var(--l) * 0.25) calc(var(--l) * 0.25) 0 var(--cast), calc(var(--l) * 0.5) calc(var(--l) * 0.5) 0.5px var(--cast), calc(var(--l) * 0.75) calc(var(--l) * 0.75) 1px var(--cast), var(--l) var(--l) 1.5px var(--cast);
+    box-shadow: var(--glazed), var(--rim), calc(var(--l) * 0.25) calc(var(--l) * 0.25) 0 var(--cast-near), calc(var(--l) * 0.5) calc(var(--l) * 0.5) 0.5px var(--cast), calc(var(--l) * 0.75) calc(var(--l) * 0.75) 1px var(--cast), var(--l) var(--l) 1.5px var(--cast);
   }
   /* A cord laid on the card, as long as the token is likely */
   .bar {
     @apply block h-2.5 min-w-2.5 rounded-full;
-    background: linear-gradient(rgb(255 255 255 / 0.28), transparent 45%, rgb(0 0 0 / 0.16)), var(--cord);
-    box-shadow: 1px 1px 0.5px var(--cast), 2px 2px 1px var(--cast), 3px 3px 2px var(--cast-soft);
+    --round: linear-gradient(rgb(255 255 255 / 0.04), rgb(255 255 255 / 0.14) 14%, transparent 50%, rgb(0 0 0 / 0.38) 86%, rgb(0 0 0 / 0.46));
+    background: var(--round), var(--cord);
+    box-shadow: 1px 1px 0 var(--cast-near), 3px 3px 0.5px var(--cast), 5px 5px 1px var(--cast);
   }
   .bar[data-fork] {
-    background: linear-gradient(rgb(255 255 255 / 0.28), transparent 45%, rgb(0 0 0 / 0.16)), #2f5cf0;
+    background: var(--round), #2f5cf0;
   }
   .field {
     @apply h-10 w-full rounded-xl px-3 text-[14px] text-ink placeholder:text-ink-3 touch:h-11;

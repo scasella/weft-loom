@@ -16,6 +16,17 @@ export const nodeName = (loom: Loom, id: string): string => {
   return n.meta.label || snippet(n.text.slice(n.forkCharOffset ?? 0), 26) || "Empty branch";
 };
 
+/** Round: dark where it turns away from the sun, with a line of light where it faces it */
+function Cord({ d, wide, colour, dim }: { d: string; wide: number; colour: string; dim: string }) {
+  return (
+    <>
+      <path d={d} stroke={dim} strokeWidth={wide} />
+      <path d={d} stroke={colour} strokeWidth={wide * 0.74} transform={`translate(${-wide * 0.1} ${-wide * 0.1})`} />
+      <path d={d} stroke="var(--cord-lit)" strokeWidth={wide * 0.26} transform={`translate(${-wide * 0.2} ${-wide * 0.2})`} />
+    </>
+  );
+}
+
 export function LoomRail() {
   const loom = useStore((s) => s.loom);
   const streaming = useStore((s) => s.streaming);
@@ -48,6 +59,7 @@ export function LoomRail() {
     const x = X(t.lane);
     return `M${X(t.parentLane)} ${y}H${x - BEND}Q${x} ${y} ${x} ${y + BEND}`;
   };
+  const whole = (t: Thread) => `${cord(t)}L${X(t.lane)} ${Y(t.to)}`;
   /** On the active path, a parent is only "live" down to where the next branch leaves it. */
   const liveTo = (t: Thread) => {
     const next = getNode(loom, t.id).childrenIds.find((c) => path.has(c));
@@ -132,25 +144,25 @@ export function LoomRail() {
       >
         <svg width={size.w} height={size.h} role="tree" aria-label="Branches">
           <defs>
-            <radialGradient id="peg" cx="0.36" cy="0.32" r="0.75"><stop offset="0" stopColor="#fff" /><stop offset="0.5" stopColor="#efedeb" /><stop offset="1" stopColor="#b9bac0" /></radialGradient>
-            <radialGradient id="peg-on" cx="0.36" cy="0.32" r="0.75"><stop offset="0" stopColor="#8fabff" /><stop offset="0.45" stopColor="#2f5cf0" /><stop offset="1" stopColor="#1a3cb0" /></radialGradient>
+            <radialGradient id="peg" cx="0.36" cy="0.32" r="0.75"><stop offset="0.15" stopColor="#fff" /><stop offset="0.5" stopColor="#f0eeec" /><stop offset="0.85" stopColor="#c6c6ca" /><stop offset="1" stopColor="#a5a7ad" /></radialGradient>
+            <radialGradient id="peg-on" cx="0.36" cy="0.32" r="0.75"><stop offset="0" stopColor="#8fabff" /><stop offset="0.3" stopColor="#3f69f3" /><stop offset="0.6" stopColor="#2f5cf0" /><stop offset="1" stopColor="#17349c" /></radialGradient>
           </defs>
           <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`} strokeLinecap="round" strokeLinejoin="round" fill="none">
             {/* Shadows first, so that no cord casts one over another */}
-            {threads.map((t) => <path key={t.id} d={`${cord(t)}L${X(t.lane)} ${Y(t.to)}`} stroke="var(--cast-soft)" strokeWidth={5.5} transform="translate(3.2 3)" />)}
+            {threads.map((t) => <path key={t.id} d={whole(t)} stroke="var(--cast)" strokeWidth={5.5} transform="translate(3.2 3)" />)}
             {threads.map((t) => {
+              const r = t.id === loom.activeId ? 8 : 6.5;
+              return <path key={t.id} d={`M${X(t.lane) + 1} ${Y(t.to) + 1}l4.5 4.5`} stroke="var(--cast)" strokeWidth={r * 2 - 1} />;
+            })}
+            {/* The youngest first: a branch comes out from under the cord it left, and the open path lies on top. */}
+            {[...threads.filter((t) => path.has(t.id)), ...threads.filter((t) => !path.has(t.id))].reverse().map((t) => {
               const on = path.has(t.id);
               const x = X(t.lane);
-              const isActive = t.id === loom.activeId;
-              const node = getNode(loom, t.id);
-              const curve = t.parentId !== null ? cord(t) : "";
-              const mean = meanEntropy(node);
-              const whole = `${cord(t)}L${x} ${Y(t.to)}`;
               const live = `${cord(t)}L${x} ${on ? Y(liveTo(t)) : 0}`;
               return (
                 <g key={t.id}>
-                  <path d={whole} stroke={hover === t.id ? "var(--ink)" : "var(--cord)"} strokeWidth={5} />
-                  {on && <path d={live} stroke="#2f5cf0" strokeWidth={6} />}
+                  {(!on || liveTo(t) < t.to) && <Cord d={whole(t)} wide={5} colour={hover === t.id ? "var(--ink)" : "var(--cord)"} dim="var(--cord-dim)" />}
+                  {on && <Cord d={live} wide={6} colour="#2f5cf0" dim="#1f3fae" />}
                   {/* Knots, thicker where the model was less sure */}
                   {t.bins.map((b, i) => {
                     const h = heatStep(b.entropy);
@@ -158,14 +170,22 @@ export function LoomRail() {
                     if (h === null || h < 3 || Y(b.to) - y0 < 1) return null;
                     const mid = (y0 + Y(b.to)) / 2;
                     const half = Math.max(0.1, (Y(b.to) - y0) / 2 - 2);
-                    return <path key={i} d={`M${x} ${mid - half}V${mid + half}`} stroke="var(--knot)" strokeWidth={2.5 + h * 1.6} />;
+                    return <Cord key={i} d={`M${x} ${mid - half}V${mid + half}`} wide={2.5 + h * 1.6} colour="var(--knot)" dim="var(--clay)" />;
                   })}
-                  <path d={on ? live : whole} stroke="var(--cord-lit)" strokeWidth={1.3} transform="translate(-1.1 -1)" />
-                  <circle cx={x + 2.5} cy={Y(t.to) + 2.5} r={isActive ? 8.5 : 6.5} fill="var(--cast-soft)" />
+                </g>
+              );
+            })}
+            {threads.map((t) => {
+              const x = X(t.lane);
+              const isActive = t.id === loom.activeId;
+              const node = getNode(loom, t.id);
+              const mean = meanEntropy(node);
+              return (
+                <g key={t.id}>
                   <circle cx={x} cy={Y(t.to)} r={isActive ? 8 : 6.5} fill={`url(#peg${isActive ? "-on" : ""})`} className={streaming.has(t.id) ? "streaming-dot" : undefined} />
                   {node.meta.pinned && <circle cx={x} cy={Y(t.to)} r={2.2} fill={isActive ? "#fff" : "#17191c"} />}
                   <path
-                    d={`${curve || `M${x} ${Y(t.from)}`}L${x} ${Y(t.to) + 8}`}
+                    d={`${t.parentId !== null ? cord(t) : `M${x} ${Y(t.from)}`}L${x} ${Y(t.to) + 8}`}
                     fill="none" stroke="transparent" strokeWidth={Math.min(24, lane)} strokeLinecap="round" pointerEvents="stroke" className="cursor-pointer outline-none focus-visible:stroke-[var(--accent-wash)]"
                     role="treeitem" tabIndex={0} aria-selected={isActive} aria-level={pathToRoot(loom, t.id).length} data-node={t.id}
                     aria-label={`${nodeName(loom, t.id)}, ${node.spans.length} tokens${mean === null ? "" : `, mean entropy ${mean.toFixed(2)} nats`}`}

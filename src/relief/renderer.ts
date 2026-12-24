@@ -62,6 +62,8 @@ export const PALETTES: Record<"light" | "dark", Palette> = {
 /** Heights are stored in the colour map as a share of this */
 const FULL = 48;
 const STRIDE = 12;
+/** What a point in shadow still gets from the sky, as a share of full light */
+const SKY = "0.38";
 
 const TILE_VS = `#version 300 es
 layout(location=0) in vec2 corner;
@@ -206,14 +208,21 @@ void main(){
   float z = vBody.x;
   float high = clamp(z / ${FULL.toFixed(1)}, 0., 1.);
   vec3 base = mix(mix(tile, tall, high), vSide.rgb, vBody.z * .26);
-  // A soft rounded edge: bright where it turns to the sun, dim where it turns away.
+  // The edge is rounded by 2px, and the glaze of the sides comes over it: the taller the word, the further.
   vec2 e = vec2(.6, 0.);
   vec2 n = vec2(outside(at + e.xy, vBox, vBody.y) - outside(at - e.xy, vBox, vBody.y), outside(at + e.yx, vBox, vBody.y) - outside(at - e.yx, vBox, vBody.y)) / 1.2;
-  float edge = smoothstep(-min(2.4, z * .5 + .6), 0., d), facing = dot(n, sun);
-  base *= 1. + edge * (facing > 0. ? .10 * facing : .20 * facing);
-  base = mix(base, mix(vSide.rgb, vec3(1.), .25), ember * edge * max(facing, 0.) * (.12 + .75 * high));
+  float bend = max(.01, min(2., z * .6)), in_ = clamp(-d, 0., bend), across = 1. - in_ / bend;
+  vec3 facing = vec3(n * across, sqrt(1. - across * across)), to = normalize(vec3(sun, drop));
+  float sunny = max(0., dot(facing, to)) / to.z, sky = ${SKY} * (.5 + .5 * facing.z);
+  float dark = blocked(at, z);
+  // A pale page lights the shady side from below. On a tile as narrow as an "l" the edge lies behind the letter, so there it stays faint.
+  float back = .3 * across * (1. - ember), narrow = mix(smoothstep(8., 14., vBox.z), 1., ember);
+  base *= mix(1., pow(sky + back + (1. - ${SKY}) * sunny, .4545), mix(.3, 1., narrow));
   base *= 1. + (textureLod(grain, at / 96., 0.).r - .5) * .05;
-  vec4 q = lit(vec4(base, 1.), at, z, blocked(at, z), tileShade * mix(vec3(1.), vSide.rgb, vBody.z * .2), .92);
+  vec4 q = lit(vec4(min(base, 1.), 1.), at, z, dark, tileShade * mix(vec3(1.), vSide.rgb, vBody.z * .2), .92);
+  float lap = bend * (1. - cos(1.5708 * (.12 + .55 * high)));
+  float light = sky + back + (1. - ${SKY}) * sunny * (1. - dark);
+  q.rgb = mix(q.rgb, pow(min(pow(vSide.rgb, vec3(2.2)) * light + .06 * (1. - ember), 1.), vec3(.4545)), clamp((lap - in_) * scale + .5, 0., 1.) * min(1., lap * scale * 1.5) * narrow);
   c = printed(vec4(min(q.rgb, 1.), 1.), at) * cover;
 }`;
 

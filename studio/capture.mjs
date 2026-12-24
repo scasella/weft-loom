@@ -1,6 +1,7 @@
 // Writes down a page of Weft as the browser has laid it out, so that Blender can build the same page as real objects:
 // every raised word as it is handed to the graphics card, every control, the branch rail, and the letters as a picture.
-//   node studio/capture.mjs <out folder> [url]
+//   node studio/capture.mjs <out folder> [url] [page|sheet]
+// "sheet" lays one of every part out on a single page instead. It needs the source, so it does not work with a built copy.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,13 +11,15 @@ import { createServer } from "vite";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const out = path.resolve(process.argv[2] ?? path.join(root, "studio/out"));
 fs.mkdirSync(out, { recursive: true });
-const server = process.argv[3] ? null : await createServer({ root, logLevel: "error", server: { port: 5299, strictPort: false } });
+const given = process.argv.slice(3).find((a) => a.startsWith("http"));
+const what = process.argv.slice(3).filter((a) => !a.startsWith("http"));
+const server = given ? null : await createServer({ root, logLevel: "error", server: { port: 5299, strictPort: false } });
 await server?.listen();
-const url = process.argv[3] ?? server.resolvedUrls.local[0];
+const url = given ?? server.resolvedUrls.local[0];
 const browser = await chromium.launch({ channel: "chrome" });
 
 /** The page of an iPhone Duo in Safari, in CSS px */
-export const SIZES = { open: { width: 951, height: 585 }, closed: { width: 382, height: 580 } };
+export const SIZES = { open: { width: 951, height: 585 }, closed: { width: 382, height: 580 }, sheet: { width: 951, height: 585 } };
 
 const describe = () => {
   const spans = window.weft.active.spans;
@@ -25,11 +28,12 @@ const describe = () => {
   const seen = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < innerWidth && getComputedStyle(el).visibility !== "hidden"; };
   const all = (q) => [...document.querySelectorAll(q)].filter(seen);
   const canvas = document.querySelector(".weft-relief canvas").getBoundingClientRect();
-  const { data, sun } = window.__tiles;
+  const { sun } = window.__tiles;
+  const data = window.__sheet ?? window.__tiles.data;
   const tiles = [];
   for (let i = 0; i < data.length; i += 12) tiles.push({ x: r2(data[i] + canvas.x), y: r2(data[i + 1] + canvas.y), w: r2(data[i + 2]), h: r2(data[i + 3]), z: r2(data[i + 4]), r: r2(data[i + 5]), tint: data[i + 6], side: data[i + 7], colour: [...data.slice(i + 8, i + 11)] });
   const things = [];
-  const add = (kind, el, more = {}, inset = 0) => things.push({ kind, ...box(el, inset), off: +getComputedStyle(el).opacity < 1 || undefined, ...more });
+  const add = (kind, el, more = {}, inset = 0) => things.push({ kind, ...box(el, inset), off: +getComputedStyle(el).opacity < 1 || undefined, down: (el.classList.contains("key") && el.getAttribute("aria-pressed") === "true") || undefined, ...more });
   all(".trough").forEach((el) => add("trough", el));
   all('.trough-key[aria-pressed="true"]').forEach((el) => add("key", el, {}, 4));
   all('.btn-sunk[aria-pressed="true"]').forEach((el) => add("trough", el));
@@ -47,7 +51,7 @@ const describe = () => {
     const view = svg.getBoundingClientRect();
     for (const p of svg.querySelectorAll("path")) {
       const stroke = p.getAttribute("stroke") ?? "";
-      const what = { "var(--cord)": "cord", "#2f5cf0": "live", "var(--knot)": "knot" }[stroke];
+      const what = { "var(--cord-dim)": "cord", "#1f3fae": "live", "var(--clay)": "knot" }[stroke];
       if (!what) continue;
       const m = p.getScreenCTM();
       const long = p.getTotalLength();
@@ -61,6 +65,8 @@ const describe = () => {
     rail.push({ what: "view", x: view.x, y: view.y, w: view.width, h: view.height });
   }
   /** Where every word lies, and how surprising it was */
+  const sheet = document.querySelector("[data-sheet]");
+  if (sheet) return { words: [], w: innerWidth, h: innerHeight, sheet: true, pane: { x: 0, y: 0, w: innerWidth, h: innerHeight }, sun, tiles, things, rail };
   const words = spans.flatMap((s) => { const a = s.start + (s.text.length - s.text.trimStart().length); const q = window.weft.surface.getRectForRange(a, s.end); return q && s.text.trim() ? [{ text: s.text.trim(), nats: r2(-s.chosenLogprob), x: r2(q.left), y: r2(q.top), w: r2(q.width), h: r2(q.height) }] : []; });
   return { words, w: innerWidth, h: innerHeight, pane: box(document.querySelector("[data-canvas]").closest(".pane") ?? document.querySelector("[data-canvas]")), sun, tiles, things, rail };
 };
@@ -102,6 +108,50 @@ export async function capture(name, { size, theme, act }) {
   await ctx.close();
 }
 
-await Promise.all(["dark", "light"].flatMap((theme) => Object.keys(SIZES).map((size) => capture(`${size}-${theme}`, { size, theme }))));
+/** One of every part, in the app's own styles and drawn by its own renderer */
+const sheet = async () => {
+  const [{ ReliefRenderer, PALETTES }, { outlines, surpriseHeight }] = await Promise.all([import("/src/relief/renderer.ts"), import("/src/relief/tiles.ts")]);
+  const dark = document.documentElement.dataset.theme === "dark" || matchMedia("(prefers-color-scheme: dark)").matches;
+  const rail = document.querySelector('svg[role="tree"]').cloneNode(true);
+  document.querySelector('svg[role="tree"]').removeAttribute("role");
+  document.querySelector("#root").style.visibility = "hidden";
+  document.querySelector(".weft-relief")?.remove();
+  const el = document.createElement("div");
+  el.dataset.sheet = "";
+  el.style.cssText = "position:absolute;inset:0;isolation:isolate";
+  const at = (x, y, html, more = "") => `<div style="position:absolute;left:${x}px;top:${y}px;display:flex;align-items:center;gap:14px;${more}">${html}</div>`;
+  const words = [["expected", 0.4], ["and", 1.5], ["keeper", 2.6], ["waited", 4], ["eleven", 5.6], ["patient", 7.2], ["lower", 9.2]];
+  const run = [["It", 3], ["seemed", 5], ["to", 0.6], ["hum", 8], ["voice", 4.4]];
+  const kinds = [["fork", "fork"], ["yours", "human"], ["override", "override"], ["splice", "splice"], ["chosen", "active"]];
+  const text = (list, y, gap) => `<div data-row style="position:absolute;left:30px;top:${y}px;font:20px/40px var(--text-font);white-space:pre">${list.map(([w, n]) => `<span data-n="${n}">${w}</span>`).join(gap)}</div>`;
+  const icon = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3" width="13" height="12"/><path d="M11 3v12"/></svg>';
+  el.innerHTML = [
+    text(words, 22, "     "), text(run, 78, " "), text(kinds, 134, "    "),
+    at(30, 208, '<button class="key">Tilt page</button><button class="key" aria-pressed="true">Pressed</button><button class="key" disabled>Compare</button><button class="key clay">Continue</button><button class="btn btn-sunk" aria-pressed="true">' + icon + "</button>"),
+    at(30, 276, '<div class="trough" style="display:flex"><button class="trough-key" aria-pressed="true">Surprise</button><button class="trough-key">Fork-Finder</button><button class="trough-key">Clean</button></div><button class="btn"><span class="toggle"></span></button><button class="btn" aria-pressed="true"><span class="toggle"></span></button>'),
+    at(30, 344, '<input type="range" style="width:150px;--fill:30%" value="30"><input type="range" style="width:110px;--fill:80%" value="80"><span style="display:flex;gap:4px">' + [0, 1, 2, 3, 4, 5, 6, 7].map((i) => `<span class="cube" style="--h:${i}"></span>`).join("") + "</span>"),
+    at(30, 408, '<input class="field" style="width:190px" value="local-model"><span class="chip">you wrote</span><span class="chip">spliced</span>'),
+    at(30, 474, '<span class="bar" style="width:150px"></span><span class="bar" data-fork style="width:96px"></span><span class="bar" style="width:40px"></span>'),
+  ].join("");
+  document.body.append(el);
+  rail.style.cssText = "position:absolute;left:560px;top:120px";
+  el.append(rail);
+  const box = document.createElement("div");
+  box.className = "weft-relief";
+  el.prepend(box);
+  const r = new ReliefRenderer();
+  box.append(r.canvas);
+  r.resize(951, 190, 2);
+  const shapes = [...el.querySelectorAll("[data-row]")].flatMap((row) => {
+    const spans = [...row.children].filter((s) => isNaN(+s.dataset.n) || +s.dataset.n >= 1.2);
+    const boxes = spans.map((s) => { const b = s.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; });
+    return outlines(boxes, 20).map((b, i) => { const n = spans[i].dataset.n; return { ...b, z: isNaN(+n) ? 18 : surpriseHeight(+n) * 20, side: isNaN(+n) ? n : "surprise", tint: n === "active" ? 1 : 0 }; });
+  });
+  r.draw(shapes, PALETTES[dark ? "dark" : "light"], 4.4);
+  window.__sheet = window.__tiles.data;
+};
+
+if (what.includes("sheet")) await Promise.all(["dark", "light"].map((theme) => capture(`sheet-${theme}`, { size: "sheet", theme, act: sheet })));
+if (!what.length || what.includes("page")) await Promise.all(["dark", "light"].flatMap((theme) => ["open", "closed"].map((size) => capture(`${size}-${theme}`, { size, theme }))));
 await browser.close();
 await server?.close();
