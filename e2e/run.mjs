@@ -389,7 +389,13 @@ const scenarios = {
     await keyboard(true, -126);
     const list = await box("#palette-list");
     assert.ok(list.height > 80 && list.bottom < inner.height / 2, `the list stays usable: ${JSON.stringify(list)}`);
+    await p.evaluate(() => document.activeElement.blur());
+    await p.waitForFunction(() => document.querySelector("footer")?.getBoundingClientRect().bottom === innerHeight, null, { timeout: 3000 });
+    await p.getByLabel("Search commands").focus();
     await p.setViewportSize(closed);
+    // And folding again, one that is far too small.
+    await keyboard(true, 144);
+    assert.ok((await box("#palette-list")).height > 150);
     await keyboard(false);
     await p.evaluate(() => window.weft.openPanel(null));
     const before = await p.evaluate(() => {
@@ -402,12 +408,18 @@ const scenarios = {
     assert.ok(before > 500, `focusing keeps the caret where it was, not at the start: ${before}`);
     await keyboard(true);
     // Waits rather than sleeps: the scroll runs on the next painted frame, which can be late on a busy machine.
-    await p.waitForFunction(() => {
+    const lastWordsShow = () => p.waitForFunction(() => {
       const b = document.querySelector("[data-canvas]").getBoundingClientRect();
       const s = window.weft.active.spans.findLast((s) => s.text.trim());
       const r = window.weft.surface.getRectForRange(s.start, s.end);
       return r && r.top >= b.top && r.bottom <= b.bottom;
     }, null, { timeout: 5000 });
+    await lastWordsShow();
+    // The same when the caret starts out at the very top edge, as it can after unfolding.
+    await keyboard(false);
+    await p.evaluate(() => { const c = document.querySelector(".cm-scroller"); c.scrollTop += window.weft.surface.view.coordsAtPos(window.weft.active.text.length).top - c.getBoundingClientRect().top - 2; });
+    await keyboard(true);
+    await lastWordsShow();
     await keyboard(false);
     await p.evaluate(() => document.activeElement.blur());
 

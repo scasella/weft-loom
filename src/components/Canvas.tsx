@@ -82,7 +82,8 @@ function keepPlace(surface: EditorSurfaceAdapter, host: HTMLElement): (() => voi
     if (host.clientWidth === width) return;
     width = host.clientWidth;
     const keep = place;
-    if (!keep) return;
+    // While typing, the caret matters more, and followKeyboard brings that back.
+    if (!keep || document.documentElement.hasAttribute("data-keyboard")) return;
     requestAnimationFrame(() => {
       if (!box.isConnected) return;
       surface.revealOffset(keep.offset);

@@ -40,31 +40,54 @@ export function followWidth(): () => void {
 
 /**
  * Keeps the app in the part of the page the on-screen keyboard leaves visible.
- * iOS slides the page up under the browser bar instead of making it shorter.
+ * iOS covers the page, and may slide it up under the browser bar, instead of making it shorter.
  */
 export function followKeyboard(): () => void {
   const v = window.visualViewport;
   if (!v) return () => {};
   const root = document.documentElement;
+  let shape = "";
+  let settled: ReturnType<typeof setTimeout> | undefined;
+  const reveal = () =>
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (root.hasAttribute("data-keyboard")) store.surface?.revealOffset(store.surface.getSelection().start, dock.matches ? 72 : 32);
+      }),
+    );
   const change = () => {
     if (v.scale > 1.01) return; // the visitor zoomed in: leave the layout alone
-    // Unfolding with the keyboard up, Safari 27 reports a negative height. An open iPhone Duo's keyboard takes about half.
-    const height = v.height > 100 ? v.height : innerHeight / 2;
-    const keyboard = isTouch() && innerHeight - height > 120;
-    const was = root.hasAttribute("data-keyboard");
+    // iOS only shows a keyboard while a field has focus, so a bad reading cannot outlive it.
+    const field = document.activeElement?.closest<HTMLElement>('input, textarea, [contenteditable="true"]');
+    const mayType = isTouch() && !!field && field.inputMode !== "none";
+    // Weft fits the screen, so the page itself never needs to scroll. Safari scrolls it anyway to reach a caret.
+    if (mayType && window.scrollY > 0) window.scrollTo(0, 0);
+    // Not innerHeight, which Safari shrinks along with the visible part once it has scrolled.
+    const full = root.clientHeight;
+    // Folding or unfolding with the keyboard up, Safari 27 reports a height that is far too small, even negative.
+    // On an iPhone Duo the keyboard leaves about half, open or closed.
+    const height = v.height > full * 0.3 ? v.height : full / 2;
+    const keyboard = mayType && full - height > 120;
     root.style.setProperty("--app-top", keyboard ? `${v.offsetTop}px` : "0px");
     root.style.setProperty("--app-height", keyboard ? `${height}px` : "100%");
     root.toggleAttribute("data-keyboard", keyboard);
-    // Only when the keyboard is for the text, not for a search box or a name.
-    const writing = document.activeElement?.closest("[data-canvas]");
-    if (keyboard && !was && writing) requestAnimationFrame(() => store.surface?.revealOffset(store.surface.getSelection().start, dock.matches ? 72 : 32));
+    // Bring the caret back when the space for it changes, but only if the keyboard is for the text, not a search box or a name.
+    const now = keyboard && field.closest("[data-canvas]") ? `${innerWidth} ${Math.round(height / 40)}` : "";
+    if (now && now !== shape) {
+      reveal();
+      // And again once Safari has finished moving things: unfolding takes it several steps.
+      clearTimeout(settled);
+      settled = setTimeout(reveal, 300);
+    }
+    shape = now;
   };
-  v.addEventListener("resize", change);
-  v.addEventListener("scroll", change);
-  window.addEventListener("resize", change);
+  // Focus may be moving to another field, so look once it has landed.
+  const later = () => setTimeout(change);
+  const offs = ([[v, "resize", change], [v, "scroll", change], [window, "resize", change], [document, "focusin", later], [document, "focusout", later]] as const).map(([target, type, f]) => {
+    target.addEventListener(type, f);
+    return () => target.removeEventListener(type, f);
+  });
   return () => {
-    v.removeEventListener("resize", change);
-    v.removeEventListener("scroll", change);
-    window.removeEventListener("resize", change);
+    clearTimeout(settled);
+    offs.forEach((off) => off());
   };
 }
