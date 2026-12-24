@@ -30,11 +30,11 @@ export interface Palette {
   tileShade: RGB;
   shade: RGB;
   shadeAlpha: number;
+  /** The page itself, as in THEME_VARS. The canvas is clear there, but has to know what it lets through. */
+  ground: RGB;
+  /** How much light the coloured sides throw back, 1 as in the render */
   glow: number;
-  /**
-   * 0: the coloured sides tint the page around them, as on pale plaster. 1: they light only the edge of the tile and a
-   * thin line along it. Orange thinned out over a dark page is brown.
-   */
+  /** 1 in the dark: the page throws no light back, and the words on it stay clear however little of the sky is left */
   ember: number;
   ink: RGB;
   sides: Record<Side, RGB>;
@@ -50,11 +50,11 @@ export interface Eye {
 const rgb = (hex: string): RGB => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as unknown as RGB;
 export const PALETTES: Record<"light" | "dark", Palette> = {
   light: {
-    tile: rgb("#f6f3f0"), tall: rgb("#f6f3f0"), tileShade: rgb("#aeaeb8"), shade: rgb("#8b919f"), shadeAlpha: 0.72, glow: 1, ember: 0, ink: rgb("#17191c"),
+    tile: rgb("#f6f3f0"), tall: rgb("#f6f3f0"), tileShade: rgb("#aeaeb8"), shade: rgb("#8b919f"), shadeAlpha: 0.72, ground: rgb("#d8d7d7"), glow: 1, ember: 0, ink: rgb("#17191c"),
     sides: { surprise: rgb("#ff7a45"), fork: rgb("#5f7ef2"), human: rgb("#7c8798"), override: rgb("#ee3f78"), splice: rgb("#e0a020"), active: rgb("#3566ee") },
   },
   dark: {
-    tile: rgb("#353a40"), tall: rgb("#626973"), tileShade: rgb("#282c31"), shade: rgb("#07080a"), shadeAlpha: 0.78, glow: 0.62, ember: 1, ink: rgb("#eceef0"),
+    tile: rgb("#353a40"), tall: rgb("#626973"), tileShade: rgb("#282c31"), shade: rgb("#07080a"), shadeAlpha: 0.78, ground: rgb("#25282c"), glow: 0.8, ember: 1, ink: rgb("#eceef0"),
     sides: { surprise: rgb("#ff6a2a"), fork: rgb("#5b82ff"), human: rgb("#93a3ba"), override: rgb("#ff4d88"), splice: rgb("#e6a52a"), active: rgb("#6f9dff") },
   },
 };
@@ -96,7 +96,7 @@ const LIGHT = `
 uniform sampler2D heights, colours, grain;
 uniform vec2 size, sun;
 uniform float drop, top, glow, shadeAlpha, ember;
-uniform vec3 shade, ink;
+uniform vec3 shade, ink, ground;
 uniform float inked;
 uniform sampler2D words;
 /** The words themselves, when the page is seen from the side and the real text is hidden */
@@ -105,6 +105,15 @@ vec4 printed(vec4 c, vec2 p){
   float a = texture(words, p / size).a;
   return c * (1. - a) + vec4(ink, 1.) * a;
 }
+/** Closer than this a tile would find itself in the way. */
+const float NEAR = 1.25;
+/** How much a look of length s toward the sun is blocked, and by what margin: below 0 it passes, by about that many blurs */
+vec2 look(vec2 p, float z, float s){
+  float wide = .8 + .085 * s;
+  vec2 h = textureLod(heights, (p + sun * s) / size, log2(wide)).rg;
+  float over = (h.r / max(h.g, .02) - z - s * drop) / wide - mix(.4, 0., ember); // which side of the edge the words can spare
+  return vec2(clamp(h.g * 1.15 - .075, 0., 1.) * smoothstep(-.5, .5, over), min(over, h.g * 2. - 1.));
+}
 /**
  * 0 in the sun to 1 in full shadow, for a point at height z. The sun has a width, so the look toward it is a cone:
  * the further along, the coarser the map it reads, and the softer the shadow.
@@ -112,35 +121,65 @@ vec4 printed(vec4 c, vec2 p){
 float blocked(vec2 p, float z){
   float far = (top - z) / drop;
   if (far <= 0.) return 0.;
-  float o = 0., s = .5 + .7 * fract(52.9829189 * fract(dot(floor(p * 2.), vec2(.06711056, .00583715))));
+  float o = 0., s = NEAR, stride = max(1.3, far / 38.), best = -9., at = NEAR;
   for (int i = 0; i < 40; i++) {
     if (s > far || o > .99) break;
-    float wide = .8 + .085 * s;
-    vec2 h = textureLod(heights, (p + sun * s) / size, log2(wide)).rg;
-    float over = h.r / max(h.g, .02) - z - s * drop;
-    o = max(o, clamp(h.g * 1.15 - .075, 0., 1.) * smoothstep(-wide * .5, wide * .5, over));
-    s += max(1.3, far / 38.);
+    vec2 l = look(p, z, s);
+    o = max(o, l.x);
+    if (l.y > best) { best = l.y; at = s; }
+    s += stride;
+  }
+  // Those steps are coarser than an edge is sharp, so close to one, home in on it. Otherwise edges and corners come out jagged.
+  if (o < .99 && best > -2.) for (int i = 0; i < 3; i++) {
+    stride *= .5;
+    vec2 a = look(p, z, max(NEAR, at - stride)), b = look(p, z, at + stride);
+    o = max(o, max(a.x, b.x));
+    if (max(a.y, b.y) > best) { best = max(a.y, b.y); at = a.y > b.y ? max(NEAR, at - stride) : at + stride; }
   }
   return o;
 }
-/** Lays shadow, then the light the coloured sides throw back, over a premultiplied colour */
-vec4 lit(vec4 c, vec2 p, float z, float dark, vec3 shadeColour, float strength){
-  vec4 near = textureLod(heights, p / size, 2.6);
-  float taller = max(0., near.r - z * near.g);
-  float tuck = clamp(taller / 15., 0., 1.);
-  float a = max(dark, tuck * .3) * strength;
+/**
+ * Lays shadow over a premultiplied colour, then two things that a real page does and a flat shadow does not, both fitted to
+ * a render of this very page (studio/). Neighbours that stand taller hide part of the sky, which darkens gaps and the feet
+ * of tiles. And coloured sides in the sun throw their light back, onto what lies up and left of them.
+ * \`own\` is the colour of the thing itself in the open, and \`under\` what shows through where this layer is clear.
+ */
+vec4 lit(vec4 c, vec2 p, float z, float dark, vec3 shadeColour, float strength, vec3 own, vec3 under){
+  vec2 near = textureLod(heights, p / size, 2.6).rg;
+  float foot = clamp((near.r - z * near.g) / 15., 0., 1.);
+  float a = max(dark, foot * .3 * (1. - ember)) * strength;
   c = c * (1. - a) + vec4(shadeColour, 1.) * a;
-  // Sides facing the sun glow onto what lies up and left of them; the far sides only warm their own shadow.
-  vec4 hi = textureLod(colours, (p - sun * 3.) / size, 1.7) * .62 + textureLod(colours, (p - sun * 8.) / size, 3.3) * .5;
-  vec4 lo = textureLod(colours, (p + sun * 5.) / size, 2.4) * .6 + textureLod(colours, (p + sun * 14.) / size, 3.6) * .5;
-  vec2 zh = textureLod(heights, (p - sun * 6.) / size, 2.6).rg, zl = textureLod(heights, (p + sun * 8.) / size, 2.8).rg;
-  float up = clamp(1. - z / max(zh.r / max(zh.g, .06), 1.), 0., 1.), down = clamp(1. - z / max(zl.r / max(zl.g, .06), 1.), 0., 1.);
-  vec4 line = textureLod(colours, (p - sun * 1.6) / size, .9);
-  if (ember > 0.) hi = mix(hi, line * .55 + hi * .16, ember);
-  float g = min(.8, hi.a * up * 1.9 * glow) * (1. - dark * .75);
-  if (hi.a > .002) c = c * (1. - g) + vec4(mix(hi.rgb / hi.a, vec3(1.), .4 * glow * (1. - ember * .6)), 1.) * g;
-  float w = min(.4, lo.a * down * 1.25) * dark * (1. - ember * .8);
-  if (lo.a > .002) c = c * (1. - w) + vec4(lo.rgb / lo.a * .55, 1.) * w;
+  if (ember > 0.) {
+    vec2 round = textureLod(heights, p / size, 4.5).rg;
+    float walls = max(0., round.r - z * round.g) / 11.3, share = ${SKY} / (${SKY} + (1. - ${SKY}) * (1. - dark));
+    // Between two tiles that all but touch, next to nothing of the sky is left.
+    float gap = z != 0. ? 0. : smoothstep(.55, .85, textureLod(heights, p / size, 1.3).g) * .85;
+    float hidden = 1. - pow(1. - max(gap, share * walls / (1. + walls)), .4545);
+    c = c * (1. - hidden) + vec4(0., 0., 0., hidden);
+  } else {
+    // A pale page shows the colour of the far sides in their own shadow. Darker than this and the words on it lose contrast.
+    vec4 lo = textureLod(colours, (p + sun * 5.) / size, 2.4) * .6 + textureLod(colours, (p + sun * 14.) / size, 3.6) * .5;
+    vec2 zl = textureLod(heights, (p + sun * 8.) / size, 2.8).rg;
+    float w = min(.38, lo.a * clamp(1. - z / max(zl.r / max(zl.g, .06), 1.), 0., 1.) * 1.25) * dark;
+    if (lo.a > .002) c = c * (1. - w) + vec4(lo.rgb / lo.a * .55, 1.) * w;
+  }
+  // What a side throws back, close by and further off
+  vec2 q = (p - sun * 8.) / size, r = (p - sun * 20.) / size;
+  vec4 b = textureLod(colours, q, 3.) * mix(.9, .1 * ember, dark), w = textureLod(colours, r, 5.) * mix(1.25, mix(.25, .75, ember), dark);
+  if (z > 0.) { // only from what stands higher
+    vec2 hb = textureLod(heights, q, 3.).rg, hw = textureLod(heights, r, 5.).rg;
+    b *= clamp(1. - z / max(hb.r / max(hb.g, .06), 1.), 0., 1.) * mix(1.4, .5, ember);
+    w *= clamp(1. - z / max(hw.r / max(hw.g, .06), 1.), 0., 1.) * mix(1.2, .4, ember);
+  }
+  b = (b + w) * glow;
+  if (b.a > .002) {
+    vec3 now = c.rgb + under * (1. - c.a);
+    vec3 then = pow(pow(now, vec3(2.2)) + pow(own, vec3(2.2)) * pow(b.rgb / b.a, vec3(2.2)) * b.a, vec3(.4545));
+    then = min(vec3(1.), then / mix(1., max(1., max(then.r, max(then.g, then.b))), .4)); // what is brighter than white keeps its hue
+    vec3 more = (then - under) / (1.001 - under);
+    c.a = clamp(max(c.a, max(more.r, max(more.g, more.b))), 0., 1.);
+    c.rgb = then - under * (1. - c.a);
+  }
   return c;
 }`;
 /** The page seen from the side. At no turn and no pitch this is exactly the flat view, so the one can glide into the other. */
@@ -189,7 +228,7 @@ ${LIGHT}
 void main(){
   if (textureLod(heights, at / size, 6.).g + textureLod(heights, (at + sun * 48.) / size, 6.).g <= 0.) { c = printed(vec4(0.), at); return; }
   float z = min(0., textureLod(heights, at / size, 0.).r);
-  c = lit(vec4(0.), at, z, blocked(at, z), shade, shadeAlpha);
+  c = lit(vec4(0.), at, z, blocked(at, z), shade, shadeAlpha, ground, ground);
   if (z < 0.) { float a = .05 * min(1., -z); c = c * (1. - a) + vec4(shade, 1.) * a; }
   c = printed(c, at);
 }`;
@@ -213,15 +252,15 @@ void main(){
   vec2 n = vec2(outside(at + e.xy, vBox, vBody.y) - outside(at - e.xy, vBox, vBody.y), outside(at + e.yx, vBox, vBody.y) - outside(at - e.yx, vBox, vBody.y)) / 1.2;
   float bend = max(.01, min(2., z * .6)), in_ = clamp(-d, 0., bend), across = 1. - in_ / bend;
   vec3 facing = vec3(n * across, sqrt(1. - across * across)), to = normalize(vec3(sun, drop));
-  float sunny = max(0., dot(facing, to)) / to.z, sky = ${SKY} * (.5 + .5 * facing.z);
+  float sunny = max(0., dot(facing, to)) / to.z, dome = ${SKY} * (.5 + .5 * facing.z);
   float dark = blocked(at, z);
   // A pale page lights the shady side from below. On a tile as narrow as an "l" the edge lies behind the letter, so there it stays faint.
   float back = .3 * across * (1. - ember), narrow = mix(smoothstep(8., 14., vBox.z), 1., ember);
-  base *= mix(1., pow(sky + back + (1. - ${SKY}) * sunny, .4545), mix(.3, 1., narrow));
+  base *= mix(1., pow(dome + back + (1. - ${SKY}) * sunny, .4545), mix(.3, 1., narrow));
   base *= 1. + (textureLod(grain, at / 96., 0.).r - .5) * .016;
-  vec4 q = lit(vec4(min(base, 1.), 1.), at, z, dark, tileShade * mix(vec3(1.), vSide.rgb, vBody.z * .2), .92);
+  vec4 q = lit(vec4(min(base, 1.), 1.), at, z, dark, tileShade * mix(vec3(1.), vSide.rgb, vBody.z * .2), .92, min(base, 1.), vec3(0.));
   float lap = bend * (1. - cos(1.5708 * (.12 + .55 * high)));
-  float light = sky + back + (1. - ${SKY}) * sunny * (1. - dark);
+  float light = dome + back + (1. - ${SKY}) * sunny * (1. - dark);
   q.rgb = mix(q.rgb, pow(min(pow(vSide.rgb, vec3(2.2)) * light + .06 * (1. - ember), 1.), vec3(.4545)), clamp((lap - in_) * scale + .5, 0., 1.) * min(1., lap * scale * 1.5) * narrow);
   c = printed(vec4(min(q.rgb, 1.), 1.), at) * cover;
 }`;
@@ -485,6 +524,7 @@ export class ReliefRenderer {
       gl.uniform1f(this.at(p, "scale"), this.scale);
       gl.uniform1f(this.at(p, "glow"), palette.glow);
       gl.uniform1f(this.at(p, "ember"), palette.ember);
+      gl.uniform3fv(this.at(p, "ground"), palette.ground);
       gl.uniform1f(this.at(p, "shadeAlpha"), palette.shadeAlpha);
       gl.uniform3fv(this.at(p, "shade"), palette.shade);
       gl.uniform3fv(this.at(p, "tile"), palette.tile);
