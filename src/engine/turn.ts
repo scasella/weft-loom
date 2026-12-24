@@ -11,6 +11,7 @@ const HEAD = 14;
 export function revealTurn(surface: EditorSurfaceAdapter, offset: number) {
   const { scroller } = surface;
   const end = surface.getValue().length;
+  if (!end) return;
   const r = offset < end ? surface.getRectForRange(offset, offset + 1) : surface.getRectForRange(end - 1, end);
   const view = scroller.getBoundingClientRect();
   if (!r?.height) return surface.revealOffset(offset);

@@ -20,9 +20,11 @@ export interface Shape {
   side: Side;
   /** 0 to 1: how strongly the top takes the colour of its sides */
   tint: number;
+  /** While it goes from one kind to another: the colour in between */
+  colour?: RGB;
 }
 
-type RGB = readonly [number, number, number];
+export type RGB = readonly [number, number, number];
 export interface Palette {
   tile: RGB;
   /** The top of the tallest tile. In the dark, what stands higher catches more light. */
@@ -152,8 +154,9 @@ vec4 lit(vec4 c, vec2 p, float z, float dark, vec3 shadeColour, float strength, 
   if (ember > 0.) {
     vec2 round = textureLod(heights, p / size, 4.5).rg;
     float walls = max(0., round.r - z * round.g) / 11.3, share = ${SKY} / (${SKY} + (1. - ${SKY}) * (1. - dark));
-    // Between two tiles that all but touch, next to nothing of the sky is left.
-    float gap = z != 0. ? 0. : smoothstep(.55, .85, textureLod(heights, p / size, 1.3).g) * .85;
+    // Between two tiles that all but touch, next to nothing of the sky is left. Ones that hardly stand hide none of it.
+    vec2 by = textureLod(heights, p / size, 1.3).rg;
+    float gap = z != 0. ? 0. : smoothstep(.55, .85, by.g) * .85 * min(1., abs(by.r) / max(by.g, .02) / 1.2);
     float hidden = 1. - pow(1. - max(gap, share * walls / (1. + walls)), .4545);
     c = c * (1. - hidden) + vec4(0., 0., 0., hidden);
   } else {
@@ -452,7 +455,7 @@ export class ReliefRenderer {
     let top = 0;
     order.forEach((s, i) => {
       top = Math.max(top, s.z);
-      this.data.set([s.x, s.y, s.w, s.h, s.z, Math.min(radius, s.w / 2, s.h / 2), s.tint, SIDES.indexOf(s.side), ...palette.sides[s.side], 1], i * STRIDE);
+      this.data.set([s.x, s.y, s.w, s.h, s.z, Math.min(radius, s.w / 2, s.h / 2), s.tint, SIDES.indexOf(s.side), ...(s.colour ?? palette.sides[s.side]), 1], i * STRIDE);
     });
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, this.data.subarray(0, order.length * STRIDE), gl.DYNAMIC_DRAW);

@@ -1,10 +1,12 @@
 import type { EditorSurfaceAdapter } from "../engine/types";
 import { type Lens, type Thresholds, unscoredRanges } from "../loom/lenses";
+import { commonPrefixLength } from "../loom/spans";
 import type { LoomNode } from "../loom/types";
+import { BRANCH_MS, LENS_MS, risen, SINK_MS, sunk, turned } from "./glide";
 import { HOME, Lamp, nearer, sunFrom, upFrom, type Vec } from "./lamp";
 import { motion } from "./motion";
-import { PALETTES, type Palette, ReliefRenderer, type Shape } from "./renderer";
-import { type Box, outlines, rise, type Side } from "./tiles";
+import { PALETTES, type Palette, ReliefRenderer, type RGB, type Shape } from "./renderer";
+import { type Box, outlines, rise } from "./tiles";
 
 export interface Scene {
   node: LoomNode;
@@ -12,6 +14,8 @@ export interface Scene {
   thresholds: Thresholds;
   /** The span being inspected, if any */
   active: number;
+  /** Changes when another branch is put on the page */
+  turn: number;
 }
 
 interface Piece extends Box {
@@ -19,6 +23,8 @@ interface Piece extends Box {
   span: number;
   key: number;
 }
+/** What a tile was when it was last drawn */
+type Tile = Pick<Shape, "side" | "tint" | "colour"> & { h: number };
 
 const KEY = 0x4000000;
 /** Beyond this the display cannot show the difference, and the cost grows with the square */
@@ -38,7 +44,17 @@ export class ReliefLayer {
   private renderer = new ReliefRenderer();
   private scene: Scene | null = null;
   private pieces: Piece[] = [];
-  private heights = new Map<number, { h: number; side: Side; tint: number }>();
+  private heights = new Map<number, Tile>();
+  /** The text these pieces are of, and the width they were measured at */
+  private text = "";
+  private wide = 0;
+  /** What the next picture is the first of */
+  private next: "branch" | "lens" | null = null;
+  /** A change on its way: what the tiles were before, by key, and how long the text was when it began */
+  private change: { to: "branch" | "lens"; since: number; from: Map<number, Tile>; upto: number } | null = null;
+  /** Tiles of the branch before, sinking into the page. Their places are in the whole scrolling content. */
+  private ghosts: Shape[] = [];
+  private sinking = 0;
   private top = 0;
   private frame = 0;
   private then = 0;
@@ -118,7 +134,14 @@ export class ReliefLayer {
     const was = this.scene;
     this.scene = scene;
     this.tend();
-    if (was?.node.text !== scene.node.text || was.node.spans !== scene.node.spans) this.stale = true;
+    const text = was?.node.text !== scene.node.text || was.node.spans !== scene.node.spans;
+    if (text) this.stale = true;
+    if (was && was.turn !== scene.turn) this.next = "branch";
+    else if (was && was.lens !== scene.lens) this.next ??= "lens";
+    // The reader has moved on to something else. The tiles go there from where they are.
+    else if (was?.active !== scene.active || was.thresholds !== scene.thresholds) this.change = null;
+    // Much of what the app keeps, such as whether the text is saved, does not show here.
+    else if (!text) return;
     this.wake();
   }
 
@@ -214,6 +237,8 @@ export class ReliefLayer {
     const { surface, host } = this;
     const { node } = this.scene!;
     const width = host.clientWidth;
+    this.text = node.text;
+    this.wide = width;
     const view = host.clientHeight;
     if (!width || !view || surface.getValue() !== node.text) {
       this.pieces = [];
@@ -340,14 +365,71 @@ export class ReliefLayer {
     if (!s.more && s.n > 20) motion.moved({ fps: (s.n * 1000) / s.took, worst: s.worst });
   }
 
+  /** How a tile stands once everything has come to rest */
+  private goal(p: Piece): Tile | null {
+    const { node, lens, thresholds, active } = this.scene!;
+    if (p.span < 0) return lens === "clean" ? null : { h: -0.13, side: "human", tint: 0 };
+    const up = rise(node.spans[p.span], lens, thresholds);
+    if (p.span === active) return { h: Math.max(1.3, up?.h ?? 0), side: "active", tint: 1 };
+    return up && { ...up, tint: 0 };
+  }
+
+  /**
+   * Another branch is on the page. Tiles of words that both share stay as they are. The others of the old branch sink
+   * where they stand, and those of the new one rise from the page, even where one happens to lie just as an old one did.
+   */
+  private turn(now: number, old: { pieces: Piece[]; top: number; text: string; wide: number }) {
+    const { heights } = this;
+    const kept = commonPrefixLength(old.text, this.text);
+    /** The same for a tile in both branches, and nothing for one that only one of them has */
+    const id = (p: Piece) => {
+      const start = Math.floor(p.key / KEY);
+      // A stretch without scores may go on for longer in one branch. It is the same stretch, line by line.
+      if (p.span < 0) return start < kept ? start * KEY + (p.key % 1) : null;
+      return start + Math.floor(p.key % KEY) <= kept ? p.key : null;
+    };
+    const stay = new Map<number, number>();
+    const from = new Map<number, Tile>();
+    const known = new Set(old.pieces.map(id));
+    for (const p of this.pieces) {
+      const same = id(p);
+      if (same === null) continue;
+      stay.set(same, p.key);
+      // Both have this word, but it was too far away to be drawn. It has been standing there all along.
+      const stood = known.has(same) ? null : this.goal(p);
+      if (stood) from.set(p.key, stood);
+    }
+    const left = now - this.sinking < SINK_MS ? sunk(now - this.sinking) : 0;
+    const ghosts = left ? this.ghosts.map((g) => ({ ...g, z: g.z * left })) : [];
+    for (const p of old.pieces) {
+      const was = heights.get(p.key);
+      if (!was) continue;
+      const key = stay.get(id(p) ?? NaN);
+      if (key !== undefined) from.set(key, was);
+      else if (old.wide === this.wide) ghosts.push({ x: p.x, y: p.y + old.top, w: p.w, h: p.h, z: was.h * this.em, side: was.side, tint: was.tint, colour: was.colour });
+    }
+    this.ghosts = ghosts;
+    this.sinking = now;
+    this.heights = from;
+    this.change = { to: "branch", since: now, from, upto: this.text.length };
+  }
+
   private tick = (now: number) => {
     this.frame = 0;
     const s = this.scene;
     if (!s) return;
+    const { next: to, pieces, top, text, wide } = this;
+    this.next = null;
     if (this.stale) this.places.clear();
     if (this.stale || this.reach) {
       this.stale = this.reach = false;
       this.measure();
+    }
+    if (to === "branch" && this.heights.size) this.turn(now, { pieces, top, text, wide });
+    else if (to && (this.heights.size || s.lens !== "clean")) this.change = { to, since: now, from: this.heights, upto: text.length };
+    if (still.matches) {
+      this.change = null;
+      this.ghosts = [];
     }
     const elapsed = now - this.then;
     const k = still.matches ? 1 : 1 - Math.exp(-Math.min(64, elapsed) / RISE_MS);
@@ -363,32 +445,51 @@ export class ReliefLayer {
     let moving = false;
     const shapes: Shape[] = [];
     const next: typeof this.heights = new Map();
+    const { change } = this;
+    const since = change ? now - change.since : 0;
+    const palette = PALETTES[document.documentElement.dataset.theme === "dark" ? "dark" : "light"];
+    if (change && since < (change.to === "branch" ? BRANCH_MS : LENS_MS)) moving = true;
+    else this.change = null;
+    if (this.ghosts.length) {
+      const left = sunk(now - this.sinking);
+      if (left > 0) moving = true;
+      else this.ghosts = [];
+      for (const g of this.ghosts) shapes.push({ ...g, y: g.y - this.top, z: g.z * left });
+    }
     for (const p of this.pieces) {
-      let goal = p.span < 0 ? (s.lens === "clean" ? null : { h: -0.13, side: "human" as Side }) : rise(s.node.spans[p.span], s.lens, s.thresholds);
-      let tint = 0;
-      if (p.span >= 0 && p.span === s.active) {
-        goal = { h: Math.max(1.3, goal?.h ?? 0), side: "active" };
-        tint = 1;
-      }
-      const was = this.heights.get(p.key);
+      const goal = this.goal(p);
+      const tint = goal?.tint ?? 0;
+      // What has been written since the change goes its own way.
+      const planned = change && Math.floor(p.key / KEY) + Math.floor(p.key % KEY) <= change.upto;
+      const was = (planned ? change.from : this.heights).get(p.key);
       if (!goal && !was) continue;
       let h = was?.h ?? 0;
+      let t = was?.tint ?? 0;
       const to = goal?.h ?? 0;
-      h += (to - h) * k;
-      if (Math.abs(to - h) < 0.012) h = to;
-      else moving = true;
       // A tile keeps its colour while it sinks.
       const side = goal?.side ?? was!.side;
-      let t = was?.tint ?? 0;
-      t += (tint - t) * k;
-      if (Math.abs(tint - t) < 0.02) t = tint;
-      else moving = true;
+      let colour = goal ? undefined : was!.colour;
+      if (planned) {
+        const far = was || change.to === "lens" ? turned(since) : risen(since);
+        h += (to - h) * far;
+        t += (tint - t) * far;
+        if (was && goal && far < 1 && (was.colour || was.side !== side)) {
+          const [a, b] = [was.colour ?? palette.sides[was.side], palette.sides[side]];
+          colour = [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * far) as unknown as RGB;
+        }
+      } else {
+        h += (to - h) * k;
+        if (Math.abs(to - h) < 0.012) h = to;
+        else moving = true;
+        t += (tint - t) * k;
+        if (Math.abs(tint - t) < 0.02) t = tint;
+        else moving = true;
+      }
       if (h === 0 && !goal) continue;
-      next.set(p.key, { h, side, tint: t });
-      shapes.push({ x: p.x, y: p.y, w: p.w, h: p.h, z: h * this.em, side, tint: t });
+      next.set(p.key, { h, side, tint: t, colour });
+      shapes.push({ x: p.x, y: p.y, w: p.w, h: p.h, z: h * this.em, side, tint: t, colour });
     }
     this.heights = next;
-    const palette = PALETTES[document.documentElement.dataset.theme === "dark" ? "dark" : "light"];
     if (this.lift !== Number(this.tilted)) {
       const step = still.matches ? 1 : Math.min(40, elapsed) / TILT_MS;
       this.lift = this.tilted ? Math.min(1, this.lift + step) : Math.max(0, this.lift - step);

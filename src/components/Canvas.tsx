@@ -65,12 +65,12 @@ function raiseWords(surface: EditorSurfaceAdapter, host: HTMLElement): () => voi
   let tries = 3;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const sync = () => {
-    const { ready, loom, settings, inspector, tilted } = store.get();
+    const { ready, loom, settings, inspector, tilted, turns } = store.get();
     if (!ready || !layer) return;
     layer.tilt(tilted);
     layer.follows(settings.movingLight);
     const node = activeNode(loom);
-    layer.show({ node, lens: settings.lens, thresholds: settings.thresholds, active: inspector?.nodeId === node.id ? inspector.spanIndex : -1 });
+    layer.show({ node, lens: settings.lens, thresholds: settings.thresholds, active: inspector?.nodeId === node.id ? inspector.spanIndex : -1, turn: turns });
   };
   const raise = () => {
     clearTimeout(timer);

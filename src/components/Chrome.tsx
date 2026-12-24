@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { EngineName } from "../engine/types";
 import { activeNode, meanEntropy } from "../loom/dag";
 import { isFork, type Lens } from "../loom/lenses";
@@ -32,10 +32,33 @@ function Title() {
   );
 }
 
+const END = "inset(-4px round 99px)";
+/** Lets the raised key slide along the groove to where it was asked to go. The labels stay where they are. */
+function useSlide(value: string, slides: boolean) {
+  const trough = useRef<HTMLSpanElement>(null);
+  const was = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!slides) return;
+    const key = trough.current!.querySelector<HTMLElement>('[aria-pressed="true"]');
+    const from = was.current;
+    was.current = key;
+    if (!key || !from || from === key || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const left = from.offsetLeft - key.offsetLeft;
+    const right = key.offsetWidth - from.offsetWidth - left;
+    key.animate(
+      // In the round end its shadow is cut to the shape of the groove.
+      [{ left: `${left}px`, right: `${right}px`, ...(from.nextElementSibling ? {} : { clipPath: END }) }, { left: "0px", right: "0px" }],
+      { duration: 170, easing: "cubic-bezier(0.33, 1, 0.68, 1)", pseudoElement: "::before" },
+    );
+  }, [value, slides]);
+  return trough;
+}
+
 /** Two or more keys in one trough. The one that is set stands up. */
-export function Keys<T extends string>({ label, value, options, onPick, className = "" }: { label: string; value: T; options: { id: T; text: string; title?: string; disabled?: boolean; lens?: boolean }[]; onPick: (id: T) => void; className?: string }) {
+export function Keys<T extends string>({ label, value, options, onPick, slides = false, className = "" }: { label: string; value: T; options: { id: T; text: string; title?: string; disabled?: boolean; lens?: boolean }[]; onPick: (id: T) => void; slides?: boolean; className?: string }) {
+  const trough = useSlide(value, slides);
   return (
-    <span className={`trough flex ${className}`} role="group" aria-label={label}>
+    <span ref={trough} className={`trough flex ${className}`} role="group" aria-label={label}>
       {options.map((o) => (
         <button key={o.id} aria-pressed={value === o.id} title={o.title} disabled={o.disabled} data-lens-button={o.lens ? o.id : undefined} onClick={() => onPick(o.id)} className="trough-key">
           {o.text}
@@ -53,6 +76,7 @@ function Lenses({ className = "" }: { className?: string }) {
       value={lens}
       options={(Object.keys(LENS_LABEL) as Lens[]).map((id) => ({ id, text: LENS_LABEL[id], title: keyLabel(LENS_KEY[id]), lens: true }))}
       onPick={(l) => (l === "clean" ? store.toggleClean() : store.setLens(l))}
+      slides
       className={className}
     />
   );

@@ -326,6 +326,8 @@ input[type="range"]::-moz-range-thumb {
     @apply rounded-full;
     background: var(--trough);
     box-shadow: var(--carve);
+    /* The raised key lies on this floor, under every label, also while it slides. */
+    isolation: isolate;
   }
   .trough-key {
     @apply h-11 rounded-full px-5 text-[15px] whitespace-nowrap text-ink-2 hover:text-ink disabled:opacity-40 touch:h-10;
@@ -348,9 +350,6 @@ input[type="range"]::-moz-range-thumb {
   }
   .trough-key:last-child::before {
     clip-path: inset(-4px round 99px);
-  }
-  .trough-key {
-    isolation: isolate;
   }
   .toggle {
     @apply relative h-6 w-11 shrink-0 overflow-clip rounded-full;

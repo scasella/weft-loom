@@ -50,7 +50,7 @@ const rectOf = (p, s) => p.evaluate(({ start, end }) => window.weft.surface.getR
 
 /** Coloured pixels in the text column: proof that something was actually painted. */
 async function colour(p) {
-  await p.waitForTimeout(120);
+  await p.waitForTimeout(320); // a new lens takes 220 ms
   const png = await p.screenshot({ clip: { x: 100, y: 120, width: 800, height: 420 } });
   return p.evaluate(async (b64) => {
     const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
@@ -109,6 +109,38 @@ const NO_WEBGL = () => {
   const real = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (type, ...rest) { return type === "webgl2" ? null : real.call(this, type, ...rest); };
 };
+
+/** Keeps every picture of the tiles as it goes to the graphics card: where they are, how high, and in what colour. */
+const WATCH_TILES = () => {
+  let shown = [];
+  // The time of the frame, which motion goes by. The picture itself is ready a little later, on a busy machine a lot.
+  let frame = 0;
+  const { requestAnimationFrame } = window;
+  window.requestAnimationFrame = (f) => requestAnimationFrame((t) => { frame = t; f(t); });
+  const { bufferData } = WebGL2RenderingContext.prototype;
+  WebGL2RenderingContext.prototype.bufferData = function (target, data, usage) {
+    if (usage === this.DYNAMIC_DRAW && data instanceof Float32Array) {
+      const top = new DOMMatrix(getComputedStyle(document.querySelector(".weft-relief canvas")).transform).m42;
+      const tiles = [];
+      const r = (v) => Math.round(v * 100) / 100;
+      for (let i = 0; i < data.length; i += 12) tiles.push({ x: r(data[i]), y: r(data[i + 1] + top), w: r(data[i + 2]), z: r(data[i + 4]), colour: [...data.slice(i + 8, i + 11)].map(r).join() });
+      shown.push({ t: frame, tiles });
+    }
+    return bufferData.apply(this, arguments);
+  };
+  window.__rest = () => shown.at(-1).tiles.map((t) => JSON.stringify(t)).sort();
+  /** Does something, and gives the pictures of it, in ms since the first one, and how many still came in the last 150 ms */
+  window.__film = async (what, ms) => {
+    const before = shown.at(-1)?.tiles ?? [];
+    shown = shown.slice(-1);
+    new Function(what)();
+    await new Promise((k) => setTimeout(k, ms));
+    const frames = shown.slice(1);
+    const end = performance.now();
+    return { before, late: frames.filter((f) => f.t > end - 150).length, frames: frames.map((f) => ({ t: Math.round(f.t - frames[0].t), tiles: f.tiles })) };
+  };
+};
+const WATCH_TILES_CM = `delete HTMLTextAreaElement.prototype.createValueRange; (${WATCH_TILES})()`;
 
 /** The centre of every visible token must map back to that token. */
 const roundTrip = (p) =>
@@ -663,6 +695,16 @@ const scenarios = {
         return found;
       });
       assert.ok(got.length >= 12);
+      // A branch from the very start has nothing in it yet.
+      assert.equal(await p.evaluate(async () => {
+        const w = window.weft;
+        w.surface.setSelection(0);
+        w.branchFromCaret();
+        const { text } = w.active;
+        await new Promise((k) => setTimeout(k, 60));
+        w.stopAll();
+        return text;
+      }), "");
       for (const g of got) {
         const says = JSON.stringify(g);
         assert.ok(g.change >= 0 && g.change < g.view - 20, `the change can be seen: ${says}`);
@@ -675,6 +717,118 @@ const scenarios = {
     }));
     for (const p of pages.slice(1)) await p.context().close();
     return pages[0];
+  },
+
+  async "motion: a new branch leaves shared tiles alone, a new lens takes all of them along, and then nothing is drawn"() {
+    const pages = await Promise.all([[951, 585, true], [382, 580, true], [951, 585, false]].map(async ([width, height, codeMirror]) => {
+      const p = await open({ init: codeMirror ? WATCH_TILES_CM : WATCH_TILES, context: { viewport: { width, height }, hasTouch: true, isMobile: true, colorScheme: "dark" } });
+      await p.waitForTimeout(700);
+      const { trunk, branch, fork } = await p.evaluate(() => {
+        const { nodes, rootId } = window.weft.get().loom;
+        const n = Object.values(nodes).filter((n) => n.parentId === rootId)[2];
+        return { trunk: rootId, branch: n.id, fork: n.forkCharOffset };
+      });
+      const go = (id) => `window.weft.activate(${JSON.stringify(id)}, ${fork})`;
+      const lens = (l) => `document.querySelector('[data-lens-button="${l}"]').click()`;
+
+      // Once there and back, so that the page need not scroll any more
+      await p.evaluate((f) => window.__film(f, 700), go(branch));
+      for (const [id, name] of [[trunk, "to the trunk"], [branch, "to the branch"]]) {
+        const { before, frames, late } = await p.evaluate((f) => window.__film(f, 700), go(id));
+        const after = frames.at(-1).tiles;
+        const same = (a, b) => a.x === b.x && a.y === b.y && a.w === b.w;
+        const shared = before.filter((t) => after.some((u) => same(t, u) && u.z === t.z));
+        const old = before.filter((t) => !after.some((u) => same(t, u)));
+        const fresh = after.filter((t) => !before.some((u) => same(t, u)));
+        assert.ok(shared.length > 20 && old.length > 2 && fresh.length > 2, `${name}: ${[shared, old, fresh].map((l) => l.length)}`);
+        for (const { t, tiles } of frames) {
+          for (const s of shared) assert.ok(tiles.some((u) => same(s, u) && u.z === s.z && u.colour === s.colour), `${name}: a shared tile stands still at ${t} ms`);
+          for (const o of old) {
+            const now = tiles.find((u) => same(o, u) && u.z > 0)?.z ?? 0;
+            assert.ok(now <= o.z + 0.01 && (t < 115 || now === 0), `${name}: an old tile sinks, ${now} of ${o.z} px at ${t} ms`);
+          }
+          for (const f of fresh) {
+            const now = tiles.find((u) => same(f, u))?.z ?? 0;
+            assert.ok(Math.abs(now) <= Math.abs(f.z) + 0.01 && (t > 99 || now === 0), `${name}: a new tile rises later, ${now} of ${f.z} px at ${t} ms`);
+          }
+        }
+        assert.ok(frames.at(-1).t < 420, `${name}: over after ${frames.at(-1).t} ms`);
+        assert.equal(late, 0, `${name}: then nothing is drawn`);
+      }
+
+      for (const l of ["fork", "clean", "provenance", "surprise"]) {
+        const { before, frames, late } = await p.evaluate((f) => window.__film(f, 600), lens(l));
+        const z = (tiles, t) => tiles.find((u) => u.x === t.x && u.y === t.y)?.z ?? 0;
+        const after = frames.at(-1).tiles;
+        for (const t of [...before, ...after]) {
+          const [from, to] = [z(before, t), z(after, t)];
+          let last = from;
+          for (const f of frames) {
+            const now = z(f.tiles, t);
+            assert.ok(to >= from ? now >= last - 0.01 && now <= to + 0.01 : now <= last + 0.01 && now >= to - 0.01, `${l}: from ${from} to ${to} px without a detour, ${now} at ${f.t} ms`);
+            last = now;
+          }
+        }
+        assert.ok(frames.at(-1).t < 300, `${l}: over after ${frames.at(-1).t} ms`);
+        assert.equal(late, 0, `${l}: then nothing is drawn`);
+      }
+
+      // Whatever comes in between, the page ends up as if it had been opened that way.
+      const rest = () => p.evaluate(() => window.__rest());
+      const right = async (what) => {
+        await p.waitForTimeout(700);
+        const got = await rest();
+        await p.evaluate(() => document.documentElement.toggleAttribute("data-font", true)); // measures everything again
+        await p.emulateMedia({ reducedMotion: "reduce" });
+        await p.waitForTimeout(150);
+        const want = await rest();
+        await p.emulateMedia({ reducedMotion: "no-preference" });
+        assert.deepEqual(got, want, what);
+      };
+      await p.evaluate(async ([a, b]) => { for (const id of [a, b, a, b, a]) { window.weft.activate(id, 0); await new Promise((r) => setTimeout(r, 45)); } }, [trunk, branch]);
+      await right("branches one after the other");
+      await p.evaluate(async (id) => { window.weft.activate(id, 0); await new Promise((r) => setTimeout(r, 60)); window.weft.setLens("fork"); await new Promise((r) => setTimeout(r, 60)); window.weft.setLens("surprise"); }, branch);
+      await right("a new lens while the branch is still changing");
+      await p.evaluate(async (id) => { window.weft.setLens("clean"); await new Promise((r) => setTimeout(r, 40)); window.weft.activate(id, 0); await new Promise((r) => setTimeout(r, 40)); window.weft.setLens("surprise"); }, trunk);
+      await right("another branch while the tiles sink for the clean lens");
+      await p.evaluate(async () => { window.weft.branchFromCaret(); await new Promise((r) => setTimeout(r, 50)); });
+      await idle(p);
+      await right("a branch that is being written while it opens");
+
+      // Clean on both sides: there is nothing to move, so hardly anything is drawn.
+      await p.evaluate(() => window.weft.setLens("clean"));
+      await p.waitForTimeout(500);
+      const bare = await p.evaluate((f) => window.__film(f, 500), go(branch));
+      assert.ok(bare.frames.length <= 3, `${bare.frames.length} pictures of an empty page`);
+      return p;
+    }));
+    for (const p of pages.slice(1)) await p.context().close();
+    return pages[0];
+  },
+
+  async "motion: with Reduce Motion a change is there at once, and the tilted page takes it too"() {
+    const p = await open({ init: WATCH_TILES_CM, context: { viewport: { width: 951, height: 585 }, hasTouch: true, isMobile: true, reducedMotion: "reduce" } });
+    await p.waitForTimeout(700);
+    const change = async (f) => {
+      const { frames, late } = await p.evaluate((f) => window.__film(f, 400), f);
+      for (const g of frames) assert.deepEqual(g.tiles, frames.at(-1).tiles, `${f}: the first picture is the last`);
+      assert.equal(late, 0);
+      assert.equal(await p.evaluate(() => document.getAnimations().filter((a) => a.effect.pseudoElement === "::before" && a.effect.target.matches(".trough-key")).length), 0, "the key does not slide");
+    };
+    const other = `window.weft.activate(Object.values(window.weft.get().loom.nodes).filter((n) => n.parentId)[2].id, 0)`;
+    await change(other);
+    await change(`document.querySelector('[data-lens-button="fork"]').click()`);
+    await change(`document.querySelector('[data-lens-button="surprise"]').click()`);
+
+    await p.emulateMedia({ reducedMotion: "no-preference" });
+    await p.evaluate(() => window.weft.tilt(true));
+    await p.waitForTimeout(1100);
+    for (const f of [`window.weft.activate(window.weft.get().loom.rootId, 0)`, `window.weft.setLens("fork")`]) {
+      const { frames, late } = await p.evaluate((f) => window.__film(f, 700), f);
+      assert.ok(frames.length > 4, "it moves, seen from the side as well");
+      assert.equal(late, 0, "and rests");
+    }
+    return p;
   },
 
   async "relief: in the dark the page is calm, and taller words are lighter"() {
@@ -1003,6 +1157,9 @@ const scenarios = {
     await p.keyboard.press(`${mod}+a`);
     await p.keyboard.press("Backspace");
     assert.equal((await state(p)).text, "");
+    await p.keyboard.press(`${mod}+Enter`);
+    await p.waitForFunction(() => window.weft.active.spans.length > 3);
+    await p.evaluate(() => window.weft.stopAll());
     return p;
   },
 

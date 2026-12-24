@@ -276,6 +276,7 @@ export class OpaqueRangeTextareaAdapter implements EditorSurfaceAdapter {
     this.el.focus({ preventScroll: true });
   }
   revealOffset(offset: number, below = 96) {
+    if (!this.el.value) return;
     const at = Math.max(0, Math.min(offset, this.el.value.length) - 1);
     const r = this.rects(at, at + 1).at(-1);
     if (!r) return;
