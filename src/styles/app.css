@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* Blender tools, not part of the app: words in them are not class names */
+@source not "../../studio";
 
 @custom-variant touch (@media (pointer: coarse));
 @custom-variant dock (@media (pointer: coarse) and (min-width: 860px) and (orientation: landscape));
