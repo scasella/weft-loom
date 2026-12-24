@@ -1,6 +1,6 @@
 // Writes down a page of Weft as the browser has laid it out, so that Blender can build the same page as real objects:
 // every raised word as it is handed to the graphics card, every control, the branch rail, and the letters as a picture.
-//   node studio/capture.mjs <out folder> [url] [page|sheet]
+//   node studio/capture.mjs <out folder> [url] [page|sheet|moments]
 // "sheet" lays one of every part out on a single page instead. It needs the source, so it does not work with a built copy.
 import fs from "node:fs";
 import path from "node:path";
@@ -152,6 +152,19 @@ const sheet = async () => {
 };
 
 if (what.includes("sheet")) await Promise.all(["dark", "light"].map((theme) => capture(`sheet-${theme}`, { size: "sheet", theme, act: sheet })));
+// What the page turns into: another branch, another lens. motion.py moves between these and the page itself.
+if (what.includes("moments")) await Promise.all([
+  capture("branch-dark", { size: "open", theme: "dark", act: () => {
+    const { loom } = window.weft.state, here = loom.nodes[loom.activeId].text;
+    const shared = (n) => { let i = 0; while (i < here.length && here[i] === n.text[i]) i++; return i; };
+    // The branch that leaves this one first, so that most of what is in view changes
+    const [next] = Object.values(loom.nodes).filter((n) => n.id !== loom.activeId && n.text.length > 200).sort((a, b) => shared(a) - shared(b));
+    window.weft.activate(next.id);
+    // What both branches share stays where it is. The app itself scrolls to the end of the shorter one.
+    setTimeout(() => (window.weft.surface.scroller.scrollTop = 0), 250);
+  } }),
+  ...["Provenance", "Fork-Finder"].map((lens) => capture(`${lens.toLowerCase()}-dark`, { size: "open", theme: "dark", act: `[...document.querySelectorAll(".trough-key")].find((b) => b.textContent.trim() === "${lens}").click()` })),
+]);
 if (!what.length || what.includes("page")) await Promise.all(["dark", "light"].flatMap((theme) => ["open", "closed"].map((size) => capture(`${size}-${theme}`, { size, theme }))));
 await browser.close();
 await server?.close();

@@ -4,3 +4,4 @@ dist
 .DS_Store
 e2e/artifacts
 studio/out
+__pycache__
