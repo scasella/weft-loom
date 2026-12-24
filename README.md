@@ -37,7 +37,8 @@ typing, and the page lies flat again.
 
 **Moving light** (in Settings, off by default) is a prototype for phones: turn the phone, and the light on the tiles
 moves a little, by 6° at most. The words stay still. Once the phone lies still, the light goes back to where it was and
-nothing more is drawn. It stays off when the device is set to reduce motion. It is there for the feel of it, not to make reading easier.
+nothing more is drawn. It stays off when the device is set to reduce motion. It is there for the feel of it, not to
+make reading easier.
 
 ## Run a model in the tab
 

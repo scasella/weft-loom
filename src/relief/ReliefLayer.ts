@@ -327,7 +327,8 @@ export class ReliefLayer {
   private time(now: number, swaying: boolean) {
     if (!swaying) return;
     let s = this.sway;
-    if (!s || now - s.last > 1000) s = this.sway = { last: now, n: 0, took: 0, worst: 0, more: false };
+    // The turn, and the light going home after it, are one movement.
+    if (!s || now - s.last > 2500) s = this.sway = { last: now, n: 0, took: 0, worst: 0, more: false };
     // Only a wait for a picture that was asked for. Between two movements there is nothing to draw.
     if (s.more) {
       s.n++;
