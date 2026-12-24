@@ -91,6 +91,8 @@ export class Lamp {
       this.following = true;
     } else if (this.following && now - this.since > REST_MS) {
       this.following = false;
+      // Measure from where it lies. It may have stopped just short of the next step, where noise would wake it again.
+      this.held = this.smooth;
     }
     if (!this.following) return false;
 

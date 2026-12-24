@@ -29,6 +29,21 @@ describe("the lamp", () => {
     const after = hold(lamp, turn.t, 10000, shaky(50, 0, 0.3));
     expect(after.last - turn.t).toBeLessThan(900);
   });
+  it("stays at rest wherever it was put down, not only where the last movement was noticed", () => {
+    // Random noise, but the same every time
+    let seed = 7;
+    const noise = () => (((seed = (seed * 48271) % 2147483647) / 2147483647) - 0.5) * 0.6;
+    let woken = 0;
+    for (let n = 0; n < 200; n++) {
+      const lamp = new Lamp();
+      const by = 3 + (n % 40) / 4;
+      const pose = (turn: number) => upFrom(40 + turn + noise(), noise(), 0);
+      const { t } = hold(lamp, 0, 600, (t) => pose((by * t) / 600));
+      hold(lamp, t, 1000, () => pose(by));
+      if (hold(lamp, t + 1000, 5000, () => pose(by)).moved) woken++;
+    }
+    expect(woken).toBe(0);
+  });
   it("never goes far, however the phone is turned, and comes home with it", () => {
     const lamp = new Lamp();
     let far = 0;

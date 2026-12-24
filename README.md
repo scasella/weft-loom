@@ -35,6 +35,10 @@ In the dark theme a taller word is also lighter, because shadows alone say littl
 **Tilt page** (`⌥T`) shows the page from the side. That view is only for looking: click it, press Esc, or start
 typing, and the page lies flat again.
 
+**Moving light** (in Settings, off by default) is a prototype for phones: turn the phone, and the light on the tiles
+moves a little, by 6° at most. The words stay still, nothing is drawn while the phone is at rest, and it stays off when
+the device is set to reduce motion. It is there for the feel of it, not to make reading easier.
+
 ## Run a model in the tab
 
 Choose **Run a real model in this tab** at the bottom of the window, then download one:

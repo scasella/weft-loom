@@ -85,19 +85,17 @@ function MovingLight({ wanted, onChange }: { wanted: boolean; onChange: (on: boo
     ? "Off, because your device is set to reduce motion."
     : !wanted
       ? "A prototype: the light on the tiles moves a little as you turn the phone. The words stay still."
-      : state === "refused"
-        ? "Your browser did not allow it. Safari asks again after you close it completely and reopen it."
-        : state === "silent"
-          ? "This device does not report how it is held."
-          : state === "ask"
-            ? "Your browser wants to be asked again. Choose On to allow it."
-            : last
-              ? `Last time it moved: ${Math.round(last.fps)} pictures a second, the longest wait ${Math.round(last.worst)} ms.`
-              : "Turn the phone a little, and watch the shadows.";
+      : {
+          asking: "Waiting for your answer.",
+          ask: "Your browser wants to be asked again. Choose On to allow it.",
+          refused: "Your browser did not allow it. Safari asks again after you close it completely and reopen it.",
+          silent: "This device does not report how it is held.",
+          on: last ? `Last time it moved: ${Math.round(last.fps)} pictures a second, the longest wait ${Math.round(last.worst)} ms.` : "Turn the phone a little, and watch the shadows.",
+        }[state];
   return (
     <>
       <Choice label="Moving light" value={wanted && state === "on" && !reduced ? "on" : "off"} options={[["off", "Off"], ["on", "On"]]} disabled={reduced ? ["on"] : []} onChange={pick} />
-      <p className="text-ink-2" role="status">{note}</p>
+      <p className="min-h-[2lh] text-ink-2" role="status">{note}</p>
     </>
   );
 }

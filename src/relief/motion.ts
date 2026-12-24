@@ -3,7 +3,7 @@ type Asking = { requestPermission?: () => Promise<"granted" | "denied"> };
 
 export interface Motion {
   /** ask: needs a tap first. silent: allowed, but nothing heard so far. It may still come, so keep listening. */
-  state: "ask" | "on" | "refused" | "silent";
+  state: "ask" | "asking" | "on" | "refused" | "silent";
   /** The last time the light moved: how often it was redrawn a second, and the longest wait between two pictures. */
   last: { fps: number; worst: number } | null;
 }
@@ -27,7 +27,9 @@ export const motion = {
     const { requestPermission } = DeviceOrientationEvent as unknown as Asking;
     if (!requestPermission) return set({ state: "on" });
     try {
-      set({ state: (await requestPermission.call(DeviceOrientationEvent)) === "granted" ? "on" : "refused" });
+      const answer = requestPermission.call(DeviceOrientationEvent);
+      set({ state: "asking" });
+      set({ state: (await answer) === "granted" ? "on" : "refused" });
     } catch {
       set({ state: "ask" });
     }
