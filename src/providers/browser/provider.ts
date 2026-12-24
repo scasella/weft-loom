@@ -46,7 +46,8 @@ class BrowserEngine {
         this.set({ status: "failed", model, loaded: 0, error: message });
         reject(new ProviderError(message));
       };
-      worker.onerror = (e) => fail(`The model stopped working: ${e.message || "its worker could not start"}.`);
+      // Without a message, the worker's own file did not load. In a tab left open, an update may have replaced it.
+      worker.onerror = (e) => fail(e.message ? `The model stopped working: ${e.message}.` : "The model could not start because part of Weft did not load. Reload the page and try again.");
       worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
         if (this.worker !== worker) return;
         if (data.type === "progress") this.set({ status: "loading", model, loaded: data.loaded });

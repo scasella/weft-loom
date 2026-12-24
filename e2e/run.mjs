@@ -302,6 +302,39 @@ const scenarios = {
     return p;
   },
 
+  async "outdated page: gets the current one after an update, and never loops"() {
+    const ctx = await browser.newContext();
+    const p = await ctx.newPage();
+    p.setDefaultTimeout(8000);
+    p.errors = []; // the missing file is reported in the console, as it should be
+    let asked = 0;
+    let outdated = (n) => n === 1;
+    await p.route((u) => u.href.split(/[?#]/)[0] === URL_, async (route) => {
+      const html = await (await route.fetch()).text();
+      await route.fulfill({ contentType: "text/html", body: outdated(++asked) ? html.replace(/(<script type="module"[^>]* src=")[^"]*(main|index)[^"]*/, "$1./assets/index-gone.js") : html });
+    });
+    await p.route("**/index-gone.js", (route) => route.fulfill({ status: 404, body: "" }));
+    await p.goto(URL_);
+    await p.waitForSelector(".weft-surface");
+    assert.equal(asked, 3, "the kept page, a look at the current one, one reload");
+    // If the current page is broken too, say so instead of staying blank or reloading forever.
+    outdated = () => true;
+    asked = 0;
+    await p.evaluate(() => sessionStorage.clear());
+    await p.goto(URL_);
+    await p.getByRole("button", { name: "try again" }).waitFor();
+    await p.waitForTimeout(500);
+    assert.equal(asked, 2, "no reload when the current page names the same file");
+    // A host that keeps switching between two versions gets one reload, not a loop.
+    outdated = (n) => n % 2 === 1;
+    asked = 0;
+    await p.goto(URL_);
+    await p.getByRole("button", { name: "try again" }).waitFor();
+    await p.waitForTimeout(500);
+    assert.equal(asked, 4, "one reload at most");
+    return p;
+  },
+
   async "CodeMirror fallback: same ranges, same layout, same behaviour"() {
     const [p, q] = await Promise.all([open(), open({ init: noOpaqueRange })]);
     assert.equal(await q.evaluate(() => window.weft.surface.engine), "codemirror");

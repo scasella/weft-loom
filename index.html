@@ -14,6 +14,32 @@
         document.documentElement.dataset.theme = dark ? "dark" : "light";
       } catch {}
     </script>
+    <script>
+      // Hosts such as GitHub Pages let browsers keep this page for some minutes. After an update, a kept page asks for
+      // files that are gone. Then get the current page and start again, at most once in 30 seconds.
+      {
+        let tried = false; // the script and the styles usually go missing together
+        const recover = async (file) => {
+          if (tried) return;
+          tried = true;
+          try {
+            const page = await fetch(location.href, { cache: "reload" });
+            const last = Number(sessionStorage.getItem("weft.refreshed"));
+            if (page.ok && !(await page.text()).includes(file) && Date.now() - last > 30000) {
+              sessionStorage.setItem("weft.refreshed", String(Date.now()));
+              return location.reload();
+            }
+          } catch {}
+          const root = document.getElementById("root");
+          if (!root || root.childElementCount) return;
+          root.innerHTML = '<p style="font: 16px system-ui; margin: 20vh auto; max-width: 20em; padding: 0 1em">Weft could not load. Check your connection, then <button onclick="location.reload()" style="font: inherit; text-decoration: underline">try again</button>.</p>';
+        };
+        const name = (url) => url.split(/[?#]/)[0].split("/").pop();
+        addEventListener("error", ({ target: t }) => (t instanceof HTMLScriptElement || t instanceof HTMLLinkElement) && recover(name(t.src || t.href)), true);
+        // A part loaded later, such as Safari's editor. The main script then tells whether this page is the current one.
+        addEventListener("vite:preloadError", () => recover(name(document.querySelector("script[type=module][src]").src)));
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
