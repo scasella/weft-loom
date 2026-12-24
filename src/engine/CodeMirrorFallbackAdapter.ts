@@ -163,7 +163,8 @@ export class CodeMirrorFallbackAdapter implements EditorSurfaceAdapter {
     this.view.dispatch({ selection: EditorSelection.single(Math.min(start, max), Math.min(end, max)) });
   }
   focus() {
-    this.view.contentDOM.focus({ preventScroll: true });
+    // Not contentDOM.focus(): that leaves the caret at the start of the text until CodeMirror notices, which it may not.
+    this.view.focus();
   }
   revealOffset(offset: number, below = 96) {
     const at = Math.min(offset, this.view.state.doc.length);

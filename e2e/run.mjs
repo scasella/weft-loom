@@ -377,7 +377,7 @@ const scenarios = {
       if (up) Object.defineProperty(v, "height", { value: 270, configurable: true });
       else delete v.height;
       v.dispatchEvent(new Event("resize"));
-      return new Promise((r) => setTimeout(r, 200));
+      return new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 200));
     }, up);
     const scrolled = () => p.evaluate(() => document.querySelector(".cm-scroller").scrollTop);
     await p.evaluate(() => { document.activeElement.blur(); window.weft.surface.setSelection(window.weft.active.text.length); document.querySelector(".cm-scroller").scrollTop = 0; window.weft.openPanel("palette"); });
@@ -386,10 +386,22 @@ const scenarios = {
     assert.equal(await scrolled(), 0, "searching does not move the text");
     await keyboard(false);
     await p.evaluate(() => window.weft.openPanel(null));
-    await p.evaluate(() => window.weft.surface.focus());
+    const before = await p.evaluate(() => {
+      window.weft.surface.focus();
+      const r = document.createRange();
+      r.setStart(document.querySelector(".cm-content"), 0);
+      r.setEnd(getSelection().focusNode, getSelection().focusOffset);
+      return r.toString().length;
+    });
+    assert.ok(before > 500, `focusing keeps the caret where it was, not at the start: ${before}`);
     await keyboard(true);
-    const view = await p.evaluate(() => { const b = document.querySelector("[data-canvas]").getBoundingClientRect(); const s = window.weft.active.spans.findLast((s) => s.text.trim()); return { top: b.top, bottom: b.bottom, last: window.weft.surface.getRectForRange(s.start, s.end).toJSON() }; });
-    assert.ok(view.last.top >= view.top && view.last.bottom <= view.bottom, `the last words stay in view: ${JSON.stringify(view)}`);
+    // Waits rather than sleeps: the scroll runs on the next painted frame, which can be late on a busy machine.
+    await p.waitForFunction(() => {
+      const b = document.querySelector("[data-canvas]").getBoundingClientRect();
+      const s = window.weft.active.spans.findLast((s) => s.text.trim());
+      const r = window.weft.surface.getRectForRange(s.start, s.end);
+      return r && r.top >= b.top && r.bottom <= b.bottom;
+    }, null, { timeout: 5000 });
     await keyboard(false);
     await p.evaluate(() => document.activeElement.blur());
 
