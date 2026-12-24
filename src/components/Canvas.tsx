@@ -77,7 +77,7 @@ function raiseWords(surface: EditorSurfaceAdapter, host: HTMLElement): () => voi
       layer = new ReliefLayer(surface, host, () => {
         layer = null;
         // iOS takes the memory of pages in the background, any number of times. Only give up on a device that never keeps it.
-        tries = performance.now() - since > 2000 ? 3 : tries - 1;
+        tries = performance.now() - since > 1000 ? 3 : tries - 1;
         store.setRaised(false);
         timer = setTimeout(raise, 500);
       });

@@ -95,12 +95,14 @@ async function tiles(p) {
     for (const s of window.weft.active.spans) {
       if (s.chosenLogprob > -3 || s.text.trim().length < 3) continue;
       const r = window.weft.surface.getRectForRange(s.start, s.end);
-      // Near the lower end of the word: there no neighbour's shadow falls, and few letters reach.
-      if (r && r.top > b.top + 30 && r.bottom < b.bottom - 60) found.push([r.right - 6, r.top + r.height / 2 + em * 0.66]);
+      // Along the lower edge of the tile, under the letters. Five places, as a neighbour's shadow may fall on some.
+      if (r && r.top > b.top + 30 && r.bottom < b.bottom - 40) for (let k = 0; k < 5; k++) found.push([r.right - 4 - (k * (Math.min(r.width, 60) - 8)) / 4, r.top + r.height / 2 + em * 0.72]);
     }
     return { found, page: [b.left + 5, b.bottom - 50] };
   });
-  const [page, ...raised] = await light(p, [at.page, ...at.found]);
+  const [page, ...points] = await light(p, [at.page, ...at.found]);
+  const raised = [];
+  for (let i = 0; i < points.length; i += 5) raised.push(points.slice(i, i + 5).sort((a, b) => a - b)[2]);
   return { page, raised };
 }
 const NO_WEBGL = () => {
@@ -595,13 +597,14 @@ const scenarios = {
       await p.waitForTimeout(500);
       const { page, raised } = await tiles(p);
       const lit = raised.filter((v) => v > page + 12).length;
-      assert.ok(raised.length >= 5 && lit >= raised.length * 0.8, `${what}: ${lit} of ${raised.length} words have their tile`);
+      await p.screenshot({ path: path.join(out, `long-${what.replaceAll(" ", "-")}.png`) });
+      assert.ok(raised.length >= 3 && lit === raised.length, `${what}: ${lit} of ${raised.length} words have their tile (${raised} on ${page})`);
     }
     assert.notEqual(await height(), first, "the heights were revised on the way");
     return p;
   },
 
-  async "relief: without WebGL, or when its memory is taken away, colour says the same"() {
+  async "relief: without WebGL, colour says the same"() {
     const p = await open({ init: NO_WEBGL });
     assert.equal(await p.evaluate(() => "relief" in document.documentElement.dataset), false);
     const painted = await colour(p);
@@ -609,9 +612,11 @@ const scenarios = {
     assert.equal(await p.getByTestId("tilt").count(), 0, "nothing to tilt");
     await p.keyboard.press("Alt+t");
     assert.equal(await p.evaluate(() => window.weft.get().tilted), false);
-    await p.context().close();
+    return p;
+  },
 
-    // iOS does this to pages in the background, as often as it likes, so the tiles must come back every time.
+  async "relief: the tiles come back every time the browser takes their memory"() {
+    // iOS does this to pages in the background, as often as it likes.
     const q = await open();
     const lose = async (sel) => {
       await q.evaluate((s) => document.querySelector(s).getContext("webgl2").getExtension("WEBGL_lose_context").loseContext(), sel);
@@ -619,7 +624,7 @@ const scenarios = {
       await q.waitForFunction(() => "relief" in document.documentElement.dataset && document.querySelectorAll(".weft-relief canvas").length === 1);
     };
     for (let i = 0; i < 4; i++) {
-      await q.waitForTimeout(2100);
+      await q.waitForTimeout(1100);
       await lose(".weft-relief canvas");
     }
     await q.getByTestId("tilt").click();
