@@ -27,7 +27,26 @@ describe("the lamp", () => {
     const turn = hold(lamp, first.t, 500, (t) => upFrom(40 + (t - first.t) / 50, 0, 0));
     expect(turn.moved).toBeGreaterThan(10);
     const after = hold(lamp, turn.t, 10000, shaky(50, 0, 0.3));
-    expect(after.last - turn.t).toBeLessThan(900);
+    expect(after.last - turn.t).toBeLessThan(4000);
+    expect(lamp.aim).toBe(HOME);
+  });
+  it("goes home once the phone lies still in a new pose, slowly, and answers every way from there", () => {
+    const lamp = new Lamp();
+    hold(lamp, 0, 1000, shaky(10, 0, 0.2));
+    hold(lamp, 1000, 800, (t) => upFrom(10 + (t - 1000) / 23, 0, 0)); // sitting up, by 35 degrees
+    const far = between(HOME, lamp.aim);
+    expect(far).toBeGreaterThan(MOST / 2);
+    let step = 0;
+    let was = lamp.aim;
+    for (let t = 1800; t < 5800; t += 16) {
+      lamp.feel(upFrom(44.8, 0, 0), t);
+      step = Math.max(step, between(was, lamp.aim));
+      was = lamp.aim;
+    }
+    expect(lamp.aim).toBe(HOME);
+    expect(step).toBeLessThan(MOST / 12); // a glide, not a jump
+    hold(lamp, 5800, 300, (t) => upFrom(44.8 + (t - 5800) / 30, 0, 0));
+    expect(between(HOME, lamp.aim)).toBeGreaterThan(0.02);
   });
   it("stays at rest wherever it was put down, not only where the last movement was noticed", () => {
     // Random noise, but the same every time
@@ -40,7 +59,8 @@ describe("the lamp", () => {
       const pose = (turn: number) => upFrom(40 + turn + noise(), noise(), 0);
       const { t } = hold(lamp, 0, 600, (t) => pose((by * t) / 600));
       hold(lamp, t, 1000, () => pose(by));
-      if (hold(lamp, t + 1000, 5000, () => pose(by)).moved) woken++;
+      hold(lamp, t + 1000, 4000, () => pose(by)); // the light goes home
+      if (hold(lamp, t + 5000, 5000, () => pose(by)).moved) woken++;
     }
     expect(woken).toBe(0);
   });

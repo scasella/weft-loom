@@ -748,8 +748,10 @@ const scenarios = {
     const { page, raised } = await tiles(p);
     assert.ok(raised.length >= 5 && raised.every((v) => v > page + 12), `every tile is under its word: ${raised} on ${page}`);
 
-    // At rest the sensor goes on talking, with noise, and nothing is drawn.
-    await draws(900, "[58, 12]");
+    // At rest the sensor goes on talking, with noise. The light goes home once, and then nothing is drawn.
+    await draws(4500, "[58, 12]");
+    const back = await compare(home, await still(p, clip));
+    assert.ok(back.moved === 0 && back.other < 50, `it is read by the same light as ever: ${JSON.stringify(back)}`);
     assert.equal(await draws(2500, "[58 + 0.3 * Math.sin(t * 0.05), 12 + 0.3 * Math.cos(t * 0.037)]"), 0, "at rest nothing is redrawn");
 
     // It takes a break while the page is seen from the side.

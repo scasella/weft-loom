@@ -25,6 +25,13 @@ export const MOST = 6 * RAD;
 const WAKE = 0.9 * RAD;
 /** Once it has stayed within that for so long, the phone is at rest. */
 const REST_MS = 300;
+/**
+ * Then, after so long, the light goes home and stays there: pages are read by the light they were made for. Sooner, and
+ * an unsteady hand would send it home and out again all the time; later, and it would hardly ever get there.
+ */
+const HOME_MS = 1500;
+/** How slowly it goes */
+const GLIDE_MS = 350;
 
 const unit = ([x, y, z]: Vec): Vec => {
   const n = Math.hypot(x, y, z) || 1;
@@ -71,15 +78,18 @@ export function upFrom(beta: number, gamma: number, screenAngle: number): Vec {
 export class Lamp {
   /** Where the light should be */
   aim: Vec = HOME;
-  /** The pose in which the light is at home: the way the phone was held to begin with */
+  /** The pose in which the light is at home: the way the phone was held when it last lay still */
   private rest: Vec | null = null;
   private held: Vec = HOME;
   private smooth: Vec = HOME;
   private since = 0;
+  private then = 0;
   private following = false;
 
   /** Takes one reading. True if the light has somewhere new to go. */
   feel(up: Vec, now: number): boolean {
+    const passed = Math.min(64, now - this.then);
+    this.then = now;
     if (!this.rest) {
       this.rest = this.held = this.smooth = up;
       return false;
@@ -94,11 +104,18 @@ export class Lamp {
       // Measure from where it lies. It may have stopped just short of the next step, where noise would wake it again.
       this.held = this.smooth;
     }
-    if (!this.following) return false;
+    if (!this.following) {
+      if (this.aim === HOME || now - this.since < HOME_MS) return false;
+      this.rest = nearer(this.rest, this.smooth, 1 - Math.exp(-passed / GLIDE_MS));
+    }
 
     let axis = cross(this.rest, this.smooth);
     let angle = between(this.rest, this.smooth);
-    if (angle < 1e-6) return this.go(HOME);
+    if (angle < 1e-6) {
+      const away = this.aim !== HOME;
+      this.aim = HOME;
+      return away;
+    }
     axis = unit(axis);
     if (angle > LEASH) {
       this.rest = turned(this.rest, axis, angle - LEASH);

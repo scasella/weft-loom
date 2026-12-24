@@ -54,7 +54,7 @@ export class ReliefLayer {
   private aim: Vec = HOME;
   private wanted = false;
   private deaf: (() => void) | null = null;
-  private sway: { from: number; last: number; n: number; worst: number } | null = null;
+  private sway: { last: number; n: number; took: number; worst: number; more: boolean } | null = null;
   private offs: (() => void)[] = [];
   private follow: () => void;
 
@@ -325,15 +325,18 @@ export class ReliefLayer {
 
   /** Times each stretch of moving light, for the settings to show: only the phone itself can say whether it is smooth. */
   private time(now: number, swaying: boolean) {
-    const s = this.sway;
-    if (s && swaying && now - s.last < 250) {
-      s.worst = Math.max(s.worst, now - s.last);
-      s.last = now;
+    if (!swaying) return;
+    let s = this.sway;
+    if (!s || now - s.last > 1000) s = this.sway = { last: now, n: 0, took: 0, worst: 0, more: false };
+    // Only a wait for a picture that was asked for. Between two movements there is nothing to draw.
+    if (s.more) {
       s.n++;
-    } else if (swaying) this.sway = { from: now, last: now, n: 0, worst: 0 };
-    if (this.light !== this.aim || !this.sway) return;
-    const { from, last, n, worst } = this.sway;
-    if (n > 20) motion.moved({ fps: (n * 1000) / (last - from), worst });
+      s.took += now - s.last;
+      s.worst = Math.max(s.worst, now - s.last);
+    }
+    s.last = now;
+    s.more = this.light !== this.aim;
+    if (!s.more && s.n > 20) motion.moved({ fps: (s.n * 1000) / s.took, worst: s.worst });
   }
 
   private tick = (now: number) => {
