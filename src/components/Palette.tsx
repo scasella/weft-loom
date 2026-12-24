@@ -34,7 +34,7 @@ export function Palette() {
     setTimeout(x.run, 0);
   };
   return (
-    <Modal label="Command palette" onClose={close} className="mx-auto mt-[12vh] w-[min(520px,calc(100vw-32px))] p-0 touch:mt-3 touch:max-h-[calc(100dvh-24px)] touch:w-[min(520px,calc(100vw-24px))]">
+    <Modal label="Command palette" onClose={close} className="mx-auto mt-[12vh] w-[min(520px,calc(100vw-32px))] p-0 touch:mt-[calc(var(--app-top)+12px)] touch:max-h-[calc(100dvh-24px)] touch:w-[min(520px,calc(100vw-24px))]">
       <input
         autoCapitalize="off"
         autoCorrect="off"

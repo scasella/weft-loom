@@ -372,18 +372,24 @@ const scenarios = {
     assert.equal(blurred[3], true);
 
     // A keyboard for the search box leaves the text alone; one for the text keeps the lines above the caret in view.
-    const keyboard = (up) => p.evaluate((up) => {
+    const keyboard = (up, height = 270) => p.evaluate(([up, height]) => {
       const v = window.visualViewport;
-      if (up) Object.defineProperty(v, "height", { value: 270, configurable: true });
+      if (up) Object.defineProperty(v, "height", { value: height, configurable: true });
       else delete v.height;
       v.dispatchEvent(new Event("resize"));
       return new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 200));
-    }, up);
+    }, [up, height]);
     const scrolled = () => p.evaluate(() => document.querySelector(".cm-scroller").scrollTop);
     await p.evaluate(() => { document.activeElement.blur(); window.weft.surface.setSelection(window.weft.active.text.length); document.querySelector(".cm-scroller").scrollTop = 0; window.weft.openPanel("palette"); });
     await p.getByLabel("Search commands").focus();
     await keyboard(true);
     assert.equal(await scrolled(), 0, "searching does not move the text");
+    // Unfolding with the keyboard up, Safari reports a negative height.
+    await p.setViewportSize(inner);
+    await keyboard(true, -126);
+    const list = await box("#palette-list");
+    assert.ok(list.height > 80 && list.bottom < inner.height / 2, `the list stays usable: ${JSON.stringify(list)}`);
+    await p.setViewportSize(closed);
     await keyboard(false);
     await p.evaluate(() => window.weft.openPanel(null));
     const before = await p.evaluate(() => {

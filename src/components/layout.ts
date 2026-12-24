@@ -48,10 +48,12 @@ export function followKeyboard(): () => void {
   const root = document.documentElement;
   const change = () => {
     if (v.scale > 1.01) return; // the visitor zoomed in: leave the layout alone
-    const keyboard = isTouch() && innerHeight - v.height > 120;
+    // Unfolding with the keyboard up, Safari 27 reports a negative height. An open iPhone Duo's keyboard takes about half.
+    const height = v.height > 100 ? v.height : innerHeight / 2;
+    const keyboard = isTouch() && innerHeight - height > 120;
     const was = root.hasAttribute("data-keyboard");
     root.style.setProperty("--app-top", keyboard ? `${v.offsetTop}px` : "0px");
-    root.style.setProperty("--app-height", keyboard ? `${v.height}px` : "100%");
+    root.style.setProperty("--app-height", keyboard ? `${height}px` : "100%");
     root.toggleAttribute("data-keyboard", keyboard);
     // Only when the keyboard is for the text, not for a search box or a name.
     const writing = document.activeElement?.closest("[data-canvas]");
@@ -59,8 +61,10 @@ export function followKeyboard(): () => void {
   };
   v.addEventListener("resize", change);
   v.addEventListener("scroll", change);
+  window.addEventListener("resize", change);
   return () => {
     v.removeEventListener("resize", change);
     v.removeEventListener("scroll", change);
+    window.removeEventListener("resize", change);
   };
 }
