@@ -88,10 +88,16 @@ try {
   assert.equal((await sum()).nodes, nodes + 1);
   ok("splices an alternative and writes on");
 
+  // From the middle of a sentence: after a finished text the model may only offer to end it, which leaves nothing to branch from.
+  await page.evaluate(() => {
+    weft.newLoom();
+    document.querySelector(".weft-surface").focus();
+    document.execCommand("insertText", false, "The lighthouse keeper had not spoken to anyone in eleven days when the");
+  });
   await page.keyboard.press("ControlOrMeta+Shift+F");
   await page.waitForFunction(() => weft.get().streaming.size === 3);
   await idle();
-  assert.equal((await sum()).nodes, nodes + 4);
+  assert.equal((await sum()).nodes, 4);
   ok("runs three branches at once");
 
   await page.evaluate(() => weft.settings({ sampling: { ...weft.get().settings.sampling, maxTokens: 1000 } }));
