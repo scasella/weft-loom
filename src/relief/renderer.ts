@@ -218,7 +218,7 @@ void main(){
   // A pale page lights the shady side from below. On a tile as narrow as an "l" the edge lies behind the letter, so there it stays faint.
   float back = .3 * across * (1. - ember), narrow = mix(smoothstep(8., 14., vBox.z), 1., ember);
   base *= mix(1., pow(sky + back + (1. - ${SKY}) * sunny, .4545), mix(.3, 1., narrow));
-  base *= 1. + (textureLod(grain, at / 96., 0.).r - .5) * .05;
+  base *= 1. + (textureLod(grain, at / 96., 0.).r - .5) * .016;
   vec4 q = lit(vec4(min(base, 1.), 1.), at, z, dark, tileShade * mix(vec3(1.), vSide.rgb, vBody.z * .2), .92);
   float lap = bend * (1. - cos(1.5708 * (.12 + .55 * high)));
   float light = sky + back + (1. - ${SKY}) * sunny * (1. - dark);
