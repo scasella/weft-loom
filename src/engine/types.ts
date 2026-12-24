@@ -17,6 +17,18 @@ export interface EditorSurfaceAdapter {
   setHighlights(layers: HighlightLayer[]): void;
   getOffsetFromPoint(clientX: number, clientY: number): number | null;
   getRectForRange(start: number, end: number): DOMRect | null;
+  /** Every visible piece of a range, one per line it touches */
+  getRects(start: number, end: number): DOMRect[];
+  /** The part of the text that lies between two heights on screen, or a little more */
+  getOffsetsBetween(top: number, bottom: number): { start: number; end: number };
+  /** The element that scrolls */
+  readonly scroller: HTMLElement;
+  /** Height of everything that scrolls */
+  readonly contentHeight: number;
+  /** Puts an element behind the text, moving with it as it scrolls. Call the result whenever the text or the view changed size. */
+  underlay(el: HTMLElement): () => void;
+  /** The text moved without changing: the editor drew more of it, or corrected its height */
+  onLayout(cb: () => void): () => void;
   onChange(cb: (newText: string, editOffset: number) => void): () => void;
   onCaretChange(cb: (offset: number) => void): () => void;
   /** Selection, focus and scroll, needed by commands and popovers. */

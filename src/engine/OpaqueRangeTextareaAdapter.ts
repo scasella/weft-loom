@@ -5,6 +5,8 @@ import { GeometryClone } from "./geometryClone";
 import type { EditorSurfaceAdapter, HighlightLayer } from "./types";
 
 
+const TIMELINE = typeof CSS !== "undefined" && CSS.supports("animation-timeline: scroll()");
+
 /** 2^26: start * KEY + length stays an exact integer for documents up to 64M characters */
 const KEY = 0x4000000;
 
@@ -30,6 +32,7 @@ export class OpaqueRangeTextareaAdapter implements EditorSurfaceAdapter {
   /** One live range per distinct span, shared by all layers that contain it */
   private pool = new Map<number, OpaqueRange>();
   private buckets = new Map<string, Bucket>();
+  private moving: HTMLElement | null = null;
 
   mount(container: HTMLElement) {
     const el = this.el;
@@ -41,6 +44,7 @@ export class OpaqueRangeTextareaAdapter implements EditorSurfaceAdapter {
     el.spellcheck = false;
     container.append(el);
     el.addEventListener("input", this.onInput);
+    if (!TIMELINE) el.addEventListener("scroll", this.follow, { passive: true });
     document.addEventListener("selectionchange", this.onSelection);
   }
 
@@ -53,6 +57,7 @@ export class OpaqueRangeTextareaAdapter implements EditorSurfaceAdapter {
     this.clone.destroy();
     this.changes.clear();
     this.carets.clear();
+    this.moving?.remove();
     this.el.remove();
   }
 
@@ -211,6 +216,49 @@ export class OpaqueRangeTextareaAdapter implements EditorSurfaceAdapter {
     return rects.filter((r) => r.width > 0).at(-1) ?? rects[0];
   }
 
+  getRects(start: number, end: number) {
+    return this.rects(start, visibleEnd(this.el.value, start, end)).filter((r) => r.width > 0);
+  }
+  getOffsetsBetween(top: number, bottom: number) {
+    const n = this.el.value.length;
+    // Lines only ever go down the page, so the first character past a height can be found by halving.
+    const past = (y: number) => {
+      let lo = 0;
+      let hi = n;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        const r = this.rects(mid, mid + 1).at(-1);
+        if (r && r.bottom > y) hi = mid;
+        else lo = mid + 1;
+      }
+      return lo;
+    };
+    return { start: Math.max(0, past(top) - 1), end: Math.min(n, past(bottom) + 1) };
+  }
+  get scroller() {
+    return this.el;
+  }
+  get contentHeight() {
+    return this.el.scrollHeight;
+  }
+  underlay(el: HTMLElement) {
+    this.moving = el;
+    this.el.before(el);
+    this.follow();
+    return this.follow;
+  }
+  onLayout() {
+    return () => {};
+  }
+  /**
+   * A textarea can hold no elements, so what lies behind it is moved to match its scrolling. Tied to a scroll timeline
+   * the browser does that in step with the text; without one, a scroll event is the best there is.
+   */
+  private follow = () => {
+    if (!this.moving) return;
+    if (TIMELINE) this.moving.style.setProperty("--scroll-range", `${this.el.clientHeight - this.el.scrollHeight}px`);
+    else this.moving.style.transform = `translateY(${-this.el.scrollTop}px)`;
+  };
   onChange(cb: (newText: string, editOffset: number) => void) {
     return this.changes.on(cb);
   }

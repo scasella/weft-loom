@@ -38,6 +38,10 @@ export interface AppState {
   scoring: { nodeId: string; done: number; total: number } | null;
   toasts: Toast[];
   panel: "palette" | "settings" | "shortcuts" | null;
+  /** The page is being looked at from the side. A view only: the text cannot be edited meanwhile. */
+  tilted: boolean;
+  /** The words stand out of the page. Not without WebGL: then colour washes say how surprising a word is. */
+  raised: boolean;
   diff: { a: string; b: string } | null;
   saved: "saved" | "saving" | "off";
 }
@@ -69,6 +73,8 @@ export class WeftStore {
       scoring: null,
       toasts: [],
       panel: null,
+      tilted: false,
+      raised: false,
       diff: null,
       saved: "saved",
     };
@@ -149,6 +155,12 @@ export class WeftStore {
   setCaret(caret: number) {
     if (caret !== this.state.caret) this.set({ caret });
   }
+  setRaised(raised: boolean) {
+    this.set({ raised, tilted: false });
+  }
+  tilt(on = !this.state.tilted) {
+    if (on !== this.state.tilted && this.state.raised) this.set({ tilted: on, ...(on ? { inspector: null } : {}) });
+  }
   openPanel(panel: AppState["panel"]) {
     this.set({ panel, ...(panel ? { inspector: null } : {}) });
   }
@@ -214,7 +226,7 @@ export class WeftStore {
     this.buffers.delete(id);
     this.stop(id);
     if (this.state.scoring?.nodeId === id) this.scoreRun?.abort();
-    this.set({ loom: applyEdit(loom, id, text).loom, inspector: null });
+    this.set({ loom: applyEdit(loom, id, text).loom, inspector: null, tilted: false });
   }
 
   // --- generation -------------------------------------------------------------------

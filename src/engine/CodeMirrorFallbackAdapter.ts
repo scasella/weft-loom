@@ -25,6 +25,7 @@ export class CodeMirrorFallbackAdapter implements EditorSurfaceAdapter {
   private view!: EditorView;
   private changes = new Emitter<[string, number]>();
   private carets = new Emitter<[number]>();
+  private layouts = new Emitter<[]>();
   private layers = new Map<string, HighlightLayer>();
   private marks = new Map<string, Decoration>();
   private last = "";
@@ -47,6 +48,7 @@ export class CodeMirrorFallbackAdapter implements EditorSurfaceAdapter {
           EditorView.editorAttributes.of({ class: "weft-surface-cm" }),
           EditorView.contentAttributes.of({ "aria-label": "Loom text", spellcheck: "false", autocorrect: "off", autocapitalize: "off" }),
           EditorView.updateListener.of((u) => {
+            if (u.geometryChanged || u.viewportChanged) this.layouts.emit();
             if (u.docChanged && !this.programmatic) {
               const text = u.state.doc.toString();
               const editOffset = commonPrefixLength(this.last, text);
@@ -65,6 +67,7 @@ export class CodeMirrorFallbackAdapter implements EditorSurfaceAdapter {
   destroy() {
     this.changes.clear();
     this.carets.clear();
+    this.layouts.clear();
     this.view.destroy();
   }
 
@@ -148,6 +151,32 @@ export class CodeMirrorFallbackAdapter implements EditorSurfaceAdapter {
     return c ? new DOMRect(c.left, c.top, 1, c.bottom - c.top) : null;
   }
 
+  getRects(start: number, end: number) {
+    return this.rects(start, visibleEnd(this.last, start, end)).filter((r) => r.width > 0);
+  }
+  getOffsetsBetween(top: number, bottom: number) {
+    // Only this much is laid out. CodeMirror keeps about a thousand pixels ready on either side of the screen.
+    const { from, to } = this.view.viewport;
+    const at = this.view.documentTop;
+    const clamp = (y: number, end: boolean) => {
+      const b = this.view.lineBlockAtHeight(y - at);
+      return Math.max(from, Math.min(to, end ? b.to : b.from));
+    };
+    return { start: clamp(top, false), end: clamp(bottom, true) };
+  }
+  get scroller() {
+    return this.view.scrollDOM;
+  }
+  get contentHeight() {
+    return this.view.contentDOM.offsetHeight;
+  }
+  underlay(el: HTMLElement) {
+    this.view.scrollDOM.append(el);
+    return () => {};
+  }
+  onLayout(cb: () => void) {
+    return this.layouts.on(cb);
+  }
   onChange(cb: (newText: string, editOffset: number) => void) {
     return this.changes.on(cb);
   }

@@ -45,7 +45,10 @@ const KEY = "weft.settings";
 const API_KEY = "weft.apiKey";
 
 const TOUCH = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
-const wide = () => innerWidth >= 768;
+/** No room for the rail beside the text, so it covers it. The same query is the custom variant "narrow" in app.css. */
+export const NARROW =
+  "(max-width: 599px) or ((max-width: 767px) and (max-height: 699px)) or ((max-width: 767px) and (pointer: fine)) or ((max-width: 859px) and (pointer: coarse) and (orientation: landscape))";
+const wide = () => !matchMedia(NARROW).matches;
 
 export function loadSettings(): Settings {
   // Touch: tapping inspects until you choose to write, and the smaller model is the safer fit for a phone's memory.

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Canvas } from "./components/Canvas";
-import { Header, LensBar, StatusBar, Toasts } from "./components/Chrome";
+import { Controls, Header, Shelf, StatusBar, Toasts } from "./components/Chrome";
 import { commands, matches } from "./components/commands";
 import { DiffModal } from "./components/DiffModal";
 import { isMac } from "./components/format";
-import { followKeyboard, followWidth, useLayout } from "./components/layout";
+import { followKeyboard, followWidth, useHingeY, useLayout } from "./components/layout";
 import { LoomRail } from "./components/LoomRail";
 import { Palette } from "./components/Palette";
 import { SettingsDrawer } from "./components/SettingsDrawer";
@@ -13,7 +13,7 @@ import { store } from "./state/store";
 import { useStore } from "./state/useStore";
 
 function onKeyDown(e: KeyboardEvent) {
-  const { panel, diff, inspector, streaming } = store.get();
+  const { panel, diff, inspector, streaming, tilted } = store.get();
   const cmd = commands.find((c) => c.keys && matches(e, c.keys, isMac));
   if (cmd) {
     e.preventDefault();
@@ -24,7 +24,8 @@ function onKeyDown(e: KeyboardEvent) {
     return;
   }
   if (e.key === "Escape" && !panel && !diff) {
-    if (inspector) {
+    if (tilted) store.tilt(false);
+    else if (inspector) {
       store.closeInspector();
       store.surface?.focus();
     } else if (streaming.size) store.stopAll();
@@ -38,7 +39,8 @@ export function App() {
   const diff = useStore((s) => s.diff);
   const inspecting = useStore((s) => s.inspector !== null);
   const layout = useLayout();
-  const halves = layout === "dock" && (rail || inspecting);
+  const hinge = useHingeY();
+  const halves = rail || inspecting;
   const onEngine = useCallback((e: EngineName) => setEngine(e), []);
 
   useEffect(() => {
@@ -65,14 +67,19 @@ export function App() {
       }}
     >
       <Header />
-      <div className="relative flex min-h-0 flex-1" data-panes>
-        <main className={`flex min-w-0 flex-col ${halves ? "w-1/2 shrink-0" : "flex-1"}`}>
-          <LensBar />
+      <div className={`relative flex min-h-0 flex-1 ${layout === "float" || layout === "dock" ? "" : "flex-col"}`} data-panes>
+        <main
+          className={`flex min-h-0 min-w-0 flex-col ${layout === "dock" && halves ? "w-1/2 shrink-0" : layout === "stack" && rail ? "h-(--upper) shrink-0 typing:h-auto typing:flex-1" : "flex-1"}`}
+          style={layout === "stack" ? ({ "--upper": `calc(${hinge}px - var(--head))` } as React.CSSProperties) : undefined}
+        >
           <Canvas onEngine={onEngine} />
+          {layout === "float" && <Shelf />}
         </main>
+        {(layout === "sheet" || layout === "stack") && <Controls layout={layout} />}
         {rail && <LoomRail />}
       </div>
-      <StatusBar engine={engine} />
+      {layout === "dock" && <Controls layout={layout} />}
+      {layout === "float" && <StatusBar engine={engine} />}
       {panel === "palette" && <Palette />}
       {panel === "settings" && <SettingsDrawer engine={engine} />}
       {diff && <DiffModal />}

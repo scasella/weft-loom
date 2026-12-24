@@ -13,6 +13,8 @@ const PATHS = {
   pin: "M6 2.5h4L9.5 7l2 2.5h-7l2-2.5zM8 9.5V14",
   trash: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5",
   check: "m3.5 8.5 3 3 6-7",
+  inspect: "M3 6V3h3M10 3h3v3M6 13H3v-3M7.5 7.5 13.5 9.7l-2.6 1.2-1.2 2.6z",
+  tilt: "M8 2.5 14 6 8 9.5 2 6zM2 6v3.5L8 13l6-3.5V6M8 9.5V13",
   fit: "M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3",
 } as const;
 

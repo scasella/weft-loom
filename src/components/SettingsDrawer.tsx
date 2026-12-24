@@ -9,7 +9,7 @@ import type { CheckResult } from "../providers/types";
 import { HAS_RELAY, makeProvider, type Settings } from "../state/settings";
 import { store } from "../state/store";
 import { useStore } from "../state/useStore";
-import { Slider } from "./Chrome";
+import { Keys, Slider } from "./Chrome";
 import { Icon } from "./Icon";
 import { Modal } from "./Modal";
 
@@ -26,9 +26,9 @@ export function SettingsDrawer({ engine }: { engine: EngineName | null }) {
   const set = (p: Partial<Settings>) => store.settings(p);
   const sampling = (p: Partial<Settings["sampling"]>) => set({ sampling: { ...s.sampling, ...p } });
   return (
-    <Modal label="Settings" onClose={close} className="my-0 mr-0 ml-auto h-dvh max-h-none w-[min(400px,100vw)] max-w-none overflow-y-auto rounded-none border-y-0 border-r-0 p-0">
-      <header className="sticky top-0 z-10 flex items-center border-b border-line bg-raised px-5 py-2.5 touch:py-1">
-        <h2 className="text-[14px] font-semibold">Settings</h2>
+    <Modal label="Settings" onClose={close} className="my-0 mr-0 ml-auto h-dvh max-h-none w-[min(440px,100vw)] max-w-none overflow-y-auto rounded-none p-0 dock:w-1/2">
+      <header className="sticky top-0 z-10 flex items-center bg-raised px-5 pt-3 pb-2 touch:py-1">
+        <h2 className="text-[17px] font-semibold">Settings</h2>
         <button className="btn ml-auto px-1.5" onClick={close} aria-label="Close settings"><Icon name="close" /></button>
       </header>
       <div className="flex flex-col gap-7 px-5 py-5">
@@ -105,12 +105,12 @@ function EngineSection({ engine, pref }: { engine: EngineName | null; pref: Sett
       <p className="text-ink-2">
         {!support.supported ? `${support.reason} Weft is using the CodeMirror fallback.` : pref === "codemirror" ? "Using the fallback editor by choice." : "Using a native textarea with CSS highlights."}
       </p>
-      <button className="btn self-start border border-line" disabled={busy} onClick={() => void measure()} data-testid="benchmark">
+      <button className="key self-start" disabled={busy} onClick={() => void measure()} data-testid="benchmark">
         {busy ? "Measuring\u2026" : "Benchmark with 10,000 tokens"}
       </button>
       {results.length > 0 && (
         <table className="w-full tabular-nums" data-testid="benchmark-results">
-          <thead className="text-left text-[11.5px] text-ink-3">
+          <thead className="text-left text-[13px] text-ink-3">
             <tr><th />{results.map((r) => <th key={r.engine} className="pb-1 text-right font-normal">{r.engine === "opaque-range" ? "OpaqueRange" : "CodeMirror"}</th>)}</tr>
           </thead>
           <tbody>
@@ -149,7 +149,7 @@ function InBrowser({ model, onChange }: { model: BrowserModelId; onChange: (m: B
           <div className="h-1.5 overflow-hidden rounded-full bg-line" role="progressbar" aria-label="Model download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.round((engine.loaded / spec.bytes) * 100))}>
             <div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${Math.min(100, (engine.loaded / spec.bytes) * 100)}%` }} />
           </div>
-          <div className="flex items-center text-[11.5px] text-ink-3 tabular-nums">
+          <div className="flex items-center text-[13px] text-ink-3 tabular-nums">
             {!saved && engine.loaded < spec.bytes ? `${megabytes(engine.loaded)} of ${megabytes(spec.bytes)}` : "Starting the model\u2026"}
             <button className="btn ml-auto" onClick={() => browserEngine.stop()}>Cancel</button>
           </div>
@@ -159,7 +159,7 @@ function InBrowser({ model, onChange }: { model: BrowserModelId; onChange: (m: B
           {here === "ready" ? (
             <span role="status" className="text-ink-2">Ready. Press Continue to write with it.</span>
           ) : (
-            <button className="btn shrink-0 border border-line" disabled={saved === null} onClick={() => void browserEngine.load(model).catch(() => {})} data-testid="load-model">
+            <button className="key shrink-0" disabled={saved === null} onClick={() => void browserEngine.load(model).catch(() => {})} data-testid="load-model">
               {saved ? "Start model" : `Download ${megabytes(spec.bytes)}`}
             </button>
           )}
@@ -167,7 +167,7 @@ function InBrowser({ model, onChange }: { model: BrowserModelId; onChange: (m: B
         </div>
       )}
       {here === "failed" && <p role="alert" className="text-danger">{engine.error}</p>}
-      {!saved && here === "idle" && <p className="text-[11.5px] text-ink-3">Comes from huggingface.co once, and is then kept in this browser.</p>}
+      {!saved && here === "idle" && <p className="text-[13px] text-ink-3">Comes from huggingface.co once, and is then kept in this browser.</p>}
     </>
   );
 }
@@ -211,7 +211,7 @@ function Server({ cfg, onChange }: { cfg: ServerConfig; onChange: (p: Partial<Se
         <label className="flex flex-col gap-1 text-ink-2">
           API key
           <input className="field" type="password" autoComplete="off" value={cfg.apiKey ?? ""} placeholder="Optional" onChange={(e) => change({ apiKey: e.target.value || undefined })} />
-          <span className="text-[11.5px] text-ink-3">Kept in this tab only, and never exported.</span>
+          <span className="text-[13px] text-ink-3">Kept in this tab only, and never exported.</span>
         </label>
       )}
       <Choice label="Endpoint" value={cfg.mode} options={[["completions", "Completions"], ["chat", "Chat"]]} onChange={(mode) => change({ mode })} />
@@ -224,7 +224,7 @@ function Server({ cfg, onChange }: { cfg: ServerConfig; onChange: (p: Partial<Se
       {!HAS_RELAY && <p className="text-ink-2">This page calls the server directly, so the server has to allow requests from other sites. Your browser may also ask to let this page reach your local network.</p>}
       {HAS_RELAY && <Choice label="Requests" value={cfg.relay ? "relay" : "direct"} options={[["relay", "Through relay"], ["direct", "Direct"]]} onChange={(v) => change({ relay: v === "relay" })} />}
       <div className="flex items-center gap-3">
-        <button className="btn shrink-0 border border-line" onClick={() => void test()} disabled={check === "busy"}>{check === "busy" ? "Testing\u2026" : "Test connection"}</button>
+        <button className="key shrink-0" onClick={() => void test()} disabled={check === "busy"}>{check === "busy" ? "Testing\u2026" : "Test connection"}</button>
         {check && check !== "busy" && <span role="status" className={check.ok ? "text-ink-2" : "text-danger"}>{check.detail}</span>}
       </div>
     </>
@@ -234,7 +234,7 @@ function Server({ cfg, onChange }: { cfg: ServerConfig; onChange: (p: Partial<Se
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-3">
-      <h3 className="font-semibold">{title}</h3>
+      <h3 className="text-[15px] font-semibold">{title}</h3>
       {children}
     </section>
   );
@@ -244,15 +244,9 @@ const Row = ({ children }: { children: ReactNode }) => <div className="[&>label]
 
 function Choice<T extends string>({ label, value, options, onChange, disabled = [] }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void; disabled?: T[] }) {
   return (
-    <div className="flex items-center justify-between gap-3" role="group" aria-label={label}>
+    <div className="flex items-center justify-between gap-3">
       <span className="text-ink-2">{label}</span>
-      <span className="flex rounded-lg bg-chrome p-0.5">
-        {options.map(([v, text]) => (
-          <button key={v} aria-pressed={v === value} disabled={disabled.includes(v)} onClick={() => onChange(v)} className={`h-6.5 rounded-md px-2.5 touch:h-9 touch:text-[14px] disabled:opacity-40 ${v === value ? "bg-raised font-medium text-ink shadow-[0_1px_2px_rgb(0_0_0/.12)]" : "text-ink-2 hover:text-ink"}`}>
-            {text}
-          </button>
-        ))}
-      </span>
+      <Keys label={label} value={value} options={options.map(([id, text]) => ({ id, text, disabled: disabled.includes(id) }))} onPick={onChange} className="[&_button]:h-9 [&_button]:px-3.5 [&_button]:text-[14px] touch:[&_button]:h-10" />
     </div>
   );
 }

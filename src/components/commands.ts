@@ -56,6 +56,7 @@ export const commands: Command[] = [
   { id: "clean", label: "Clean reading mode", keys: "mod+.", group: "View", run: () => store.toggleClean() },
   { id: "inspectmode", label: "Toggle inspect mode (click tokens)", keys: "alt+I", group: "View", run: () => store.settings({ inspectMode: !store.get().settings.inspectMode }) },
   { id: "rail", label: "Toggle Loom Rail", keys: "mod+\\", group: "View", run: () => store.settings({ railOpen: !store.get().settings.railOpen }) },
+  { id: "tilt", label: "Tilt the page / lay it flat", keys: "alt+T", group: "View", run: () => store.tilt() },
   { id: "font", label: "Toggle monospace / sans", group: "View", run: () => store.settings({ font: store.get().settings.font === "mono" ? "sans" : "mono" }) },
   { id: "theme", label: "Toggle light / dark theme", group: "View", run: () => store.settings({ theme: document.documentElement.dataset.theme === "dark" ? "light" : "dark" }) },
   { id: "palette", label: "Command palette", keys: "mod+K", group: "View", run: () => store.openPanel(store.get().panel === "palette" ? null : "palette") },

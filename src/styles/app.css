@@ -2,10 +2,19 @@
 
 @custom-variant touch (@media (pointer: coarse));
 @custom-variant dock (@media (pointer: coarse) and (min-width: 860px) and (orientation: landscape));
+/* Touch, large and upright: an open iPhone Duo with its hinge across the middle. */
+@custom-variant stack (@media (pointer: coarse) and (min-width: 600px) and (min-height: 700px) and (orientation: portrait));
+/* Either of the two: text and tools have a half each. */
+@custom-variant halves (@media ((pointer: coarse) and (min-width: 860px) and (orientation: landscape)) or ((pointer: coarse) and (min-width: 600px) and (min-height: 700px) and (orientation: portrait)));
+/* No room for the rail beside the text */
+@custom-variant narrow (@media (max-width: 599px) or ((max-width: 767px) and (max-height: 699px)) or ((max-width: 767px) and (pointer: fine)) or ((max-width: 859px) and (pointer: coarse) and (orientation: landscape)));
+/* A phone on its side */
+@custom-variant short (@media (pointer: coarse) and (max-height: 450px));
 @custom-variant typing (:root[data-keyboard] &);
 
 @theme inline {
   --color-canvas: var(--canvas);
+  --color-ground: var(--ground);
   --color-chrome: var(--chrome);
   --color-raised: var(--raised);
   --color-ink: var(--ink);
@@ -21,17 +30,22 @@
 }
 
 :root {
-  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-ui: "Avenir Next", "Segoe UI", system-ui, sans-serif;
   --font-sans-text: "Avenir Next", "Segoe UI", system-ui, sans-serif;
   --font-mono-text: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   --text-font: var(--font-sans-text);
-  --text-size: 18px;
+  --text-size: 21px;
+  --text-line: 2;
+  --text-top: 34px;
+  --text-side: max(30px, calc((100% - 70ch) / 2));
+  --head: 76px;
+  --foot: 10px;
   --app-top: 0px;
   --app-height: 100%;
 }
 :root[data-font="mono"] {
   --text-font: var(--font-mono-text);
-  --text-size: 15.5px;
+  --text-size: 17px;
 }
 
 html,
@@ -41,9 +55,9 @@ body,
   overflow: hidden;
 }
 body {
-  font: 13px/1.45 var(--font-ui);
+  font: 14px/1.45 var(--font-ui);
   color: var(--ink);
-  background: var(--canvas);
+  background: var(--plaster, none) 0 0 / 192px, var(--ground);
   -webkit-font-smoothing: antialiased;
 }
 button {
@@ -61,13 +75,13 @@ button {
 .weft-surface-cm .cm-content {
   font-family: var(--text-font);
   font-size: var(--text-size);
-  line-height: 1.75;
+  line-height: var(--text-line);
   letter-spacing: 0;
   tab-size: 4;
   color: var(--ink);
   caret-color: var(--accent);
   font-variant-ligatures: none;
-  padding: 56px max(24px, calc((100% - 74ch) / 2)) 42vh;
+  padding: var(--text-top) var(--text-side) 42vh;
 }
 .weft-surface {
   display: block;
@@ -110,51 +124,116 @@ button {
 .weft-surface-cm ::selection {
   background: color-mix(in oklab, var(--accent) 28%, transparent);
 }
+/* The raised words, behind the text and scrolling with it. */
+/* Behind a textarea the tiles lie on a sheet as long as the text, not in the scrolling box, so clip it here. */
+[data-canvas] {
+  overflow: clip;
+}
+.weft-relief {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.weft-relief canvas {
+  display: block;
+}
+/* The page seen from the side. The real text stays where it is, unseen, so scrolling still works. */
+.weft-side {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.tilted > :not(.weft-side) {
+  opacity: 0;
+}
+@supports (animation-timeline: scroll()) {
+  [data-canvas]:has(> textarea) {
+    timeline-scope: --weft-text;
+  }
+  textarea.weft-surface {
+    scroll-timeline: --weft-text block;
+  }
+  .weft-relief:has(+ textarea) {
+    animation: weft-scroll linear both;
+    animation-timeline: --weft-text;
+  }
+  @keyframes weft-scroll {
+    to {
+      transform: translateY(var(--scroll-range, 0px));
+    }
+  }
+}
+/* The page slips under the controls rather than being cut off. */
+.pane::before,
+.pane::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 14px;
+  background: linear-gradient(var(--ground), transparent);
+  pointer-events: none;
+}
+.pane::after {
+  inset: auto 0 0;
+  height: 26px;
+  background: linear-gradient(transparent, var(--ground));
+}
 .inspecting .weft-surface,
 .inspecting .weft-surface-cm .cm-content {
   cursor: help;
 }
 
+/* A groove with a ball in it */
 input[type="range"] {
   appearance: none;
-  height: 16px;
+  height: 22px;
   background: transparent;
   cursor: pointer;
+  --groove: linear-gradient(to right, var(--accent) var(--fill, 50%), var(--trough) var(--fill, 50%));
+  --carved: inset 1px 1px 2px var(--sunk), 0 1px 0 var(--halo);
+  --ball: radial-gradient(circle at 35% 30%, #fff, #eceae8 45%, #c3c3c7 100%);
 }
 input[type="range"]::-webkit-slider-runnable-track {
-  height: 3px;
-  border-radius: 2px;
-  background: linear-gradient(to right, var(--accent) var(--fill, 50%), var(--line) var(--fill, 50%));
+  height: 6px;
+  border-radius: 3px;
+  background: var(--groove);
+  box-shadow: var(--carved);
 }
 input[type="range"]::-webkit-slider-thumb {
   appearance: none;
-  width: 13px;
-  height: 13px;
-  margin-top: -5px;
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
   border-radius: 50%;
-  background: var(--raised);
-  border: 1.5px solid var(--accent);
+  background: var(--ball);
+  box-shadow: 1px 1px 1px var(--cast), 3px 3px 3px var(--cast-soft);
 }
 input[type="range"]::-moz-range-track {
-  height: 3px;
-  border-radius: 2px;
-  background: var(--line);
-}
-input[type="range"]::-moz-range-progress {
-  height: 3px;
-  border-radius: 2px;
-  background: var(--accent);
+  height: 6px;
+  border-radius: 3px;
+  background: var(--groove);
+  box-shadow: var(--carved);
 }
 input[type="range"]::-moz-range-thumb {
-  width: 10px;
-  height: 10px;
+  width: 18px;
+  height: 18px;
+  border: 0;
   border-radius: 50%;
-  background: var(--raised);
-  border: 1.5px solid var(--accent);
+  background: var(--ball);
+  box-shadow: 1px 1px 1px var(--cast), 3px 3px 3px var(--cast-soft);
 }
 
 /* Touch: finger-sized controls, and nothing under 16px that can take focus, because iOS zooms in on it. */
 @media (pointer: coarse) {
+  :root {
+    --text-size: 20px;
+    --text-top: 12px;
+    --text-side: max(18px, calc((100% - 70ch) / 2));
+    --head: 50px;
+    --foot: max(10px, calc(env(safe-area-inset-bottom) - 8px));
+  }
   :root[data-font="mono"] {
     --text-size: 16px;
   }
@@ -170,37 +249,148 @@ input[type="range"]::-moz-range-thumb {
   }
   .weft-surface,
   .weft-surface-cm .cm-content {
-    padding: 20px max(20px, calc((100% - 74ch) / 2)) 70vh;
+    padding-bottom: 60vh;
   }
   input[type="range"] {
     height: 40px;
   }
   input[type="range"]::-webkit-slider-thumb {
-    width: 24px;
-    height: 24px;
-    margin-top: -10.5px;
+    width: 26px;
+    height: 26px;
+    margin-top: -10px;
   }
 }
 
+/*
+ * The controls stand in the same light as the words: the sun is up and to the left, and a shadow is about as long
+ * across as the thing is tall. Stacked hard shadows draw the whole side of the shadow, where one would look detached.
+ */
+:root {
+  --rim: inset 1px 1px 0.5px var(--rim-lit), inset -1px -1px 1.5px var(--rim-dim), -1px -1px 3px var(--halo);
+  --lift-1: 1px 1px 0 var(--cast), 2px 2px 1px var(--cast);
+  --lift-2: 1px 1px 0 var(--cast), 2px 2px 0 var(--cast), 3px 3px 0.5px var(--cast), 4px 4px 1px var(--cast);
+  --lift-3: var(--lift-2), 5px 5px 1px var(--cast), 6px 6px 1px var(--cast), 7px 7px 1.5px var(--cast), 8px 8px 2px var(--cast);
+  --carve: inset 1px 1px 0.5px var(--sunk), inset 2px 2px 0.5px var(--sunk), inset 3px 3px 1px var(--cast), inset 4px 4px 1.5px var(--cast), inset 6px 6px 5px var(--cast-soft), 1px 1px 0 var(--halo);
+}
+@utility pop {
+  @apply rounded-2xl;
+  background: var(--plaster, none) 0 0 / 192px, var(--raised);
+  box-shadow: inset 1px 1px 1px var(--rim-lit), inset -1px -1px 2px var(--rim-dim), var(--shadow);
+}
 @layer components {
   .btn {
-    @apply inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] whitespace-nowrap text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent touch:h-10 touch:min-w-10 touch:justify-center touch:px-2.5 touch:text-[14px];
+    @apply inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-[14px] whitespace-nowrap text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent touch:h-10 touch:min-w-10 touch:justify-center touch:px-2.5 touch:text-[15px];
   }
   .btn[aria-pressed="true"] {
-    @apply bg-accent-wash text-accent;
+    @apply text-accent;
+  }
+  /* Pushed in while it is on */
+  .btn-sunk[aria-pressed="true"] {
+    background: var(--trough);
+    box-shadow: var(--carve);
+  }
+  .key {
+    @apply inline-flex h-10 items-center justify-center gap-2 rounded-full px-4.5 text-[15px] whitespace-nowrap disabled:opacity-45 touch:h-11;
+    background: var(--raised);
+    box-shadow: var(--rim), var(--lift-2);
+  }
+  .key:active:not(:disabled),
+  .key[aria-pressed="true"] {
+    box-shadow: var(--rim), var(--lift-1);
+    translate: 1px 1px;
+  }
+  .clay {
+    @apply h-11 px-5 text-[16px] font-semibold text-white;
+    background: var(--clay);
+    box-shadow: inset 1px 1px 1px var(--clay-lit), inset -1px -1px 2px var(--clay-dim), var(--lift-3);
+  }
+  .clay:active:not(:disabled) {
+    box-shadow: inset 1px 1px 1px var(--clay-lit), inset -1px -1px 2px var(--clay-dim), var(--lift-1);
+    translate: 3px 3px;
+  }
+  .trough {
+    @apply rounded-full;
+    background: var(--trough);
+    box-shadow: var(--carve);
+  }
+  .trough-key {
+    @apply h-11 rounded-full px-5 text-[15px] whitespace-nowrap text-ink-2 hover:text-ink disabled:opacity-40 touch:h-10;
+    background-clip: padding-box;
+    border: 4px solid transparent;
+  }
+  .trough-key[aria-pressed="true"] {
+    @apply relative font-semibold text-ink;
+  }
+  .trough-key[aria-pressed="true"]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: 99px;
+    background: var(--raised);
+    box-shadow: var(--rim), var(--lift-2);
+  }
+  .trough-key {
+    isolation: isolate;
+  }
+  .toggle {
+    @apply relative h-6 w-11 shrink-0 rounded-full;
+    background: var(--trough);
+    box-shadow: var(--carve);
+  }
+  .toggle::after {
+    content: "";
+    @apply absolute top-1 left-1 size-4 rounded-full;
+    background: radial-gradient(circle at 35% 30%, #fff, #eceae8 45%, #c3c3c7 100%);
+    box-shadow: 1px 1px 1px var(--cast), 3px 3px 2px var(--cast);
+  }
+  [aria-pressed="true"] > .toggle {
+    background: var(--clay);
+  }
+  [aria-pressed="true"] > .toggle::after {
+    translate: 20px;
+  }
+  .chip {
+    @apply rounded-md px-2 py-0.5 text-ink whitespace-nowrap max-[420px]:px-1.5;
+    background: var(--raised);
+    box-shadow: var(--rim), var(--lift-1);
+  }
+  /* The scale: eight tiles, each taller than the last */
+  .cube {
+    --l: calc(var(--h) * 1.5px);
+    @apply size-4.5 rounded-[4px] max-[420px]:size-3.5;
+    background: var(--raised);
+    box-shadow: var(--rim), calc(var(--h) * -0.35px) calc(var(--h) * -0.35px) calc(var(--h) * 1.1px) rgb(255 112 58 / calc(var(--h) * 0.075)),
+      calc(var(--l) * 0.25) calc(var(--l) * 0.25) 0 var(--cast), calc(var(--l) * 0.5) calc(var(--l) * 0.5) 0.5px var(--cast), calc(var(--l) * 0.75) calc(var(--l) * 0.75) 1px var(--cast), var(--l) var(--l) 1.5px var(--cast);
+  }
+  /* A cord laid on the card, as long as the token is likely */
+  .bar {
+    @apply block h-2.5 min-w-2.5 rounded-full;
+    background: linear-gradient(rgb(255 255 255 / 0.28), transparent 45%, rgb(0 0 0 / 0.16)), var(--cord);
+    box-shadow: 1px 1px 0.5px var(--cast), 2px 2px 1px var(--cast), 3px 3px 2px var(--cast-soft);
+  }
+  .bar[data-fork] {
+    background: linear-gradient(rgb(255 255 255 / 0.28), transparent 45%, rgb(0 0 0 / 0.16)), #2f5cf0;
   }
   .field {
-    @apply h-8 touch:h-11 w-full rounded-md border border-line bg-canvas px-2 text-[13px] text-ink placeholder:text-ink-3;
+    @apply h-10 w-full rounded-xl px-3 text-[14px] text-ink placeholder:text-ink-3 touch:h-11;
+    background: var(--trough);
+    box-shadow: var(--carve);
+  }
+  .link {
+    @apply whitespace-nowrap text-accent underline decoration-1 underline-offset-3 hover:no-underline touch:h-10;
   }
   .kbd {
-    @apply font-[inherit] text-[11.5px] text-ink-3;
-  }
-  .pop {
-    @apply rounded-lg border border-line bg-raised shadow-pop;
+    @apply font-[inherit] text-[12px] text-ink-3;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .key,
+  .toggle,
+  .toggle::after {
+    transition: translate 0.14s ease-out, box-shadow 0.14s ease-out, background 0.2s;
+  }
   .streaming-dot {
     animation: pulse 1.2s ease-in-out infinite;
   }

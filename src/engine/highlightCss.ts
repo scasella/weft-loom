@@ -28,21 +28,36 @@ export function highlightCss(kinds: ("highlight" | "class")[]): string {
     .join("\n");
 }
 
+/** Where words stand out of the page, height says it, so the washes go. Underlines stay: they do not rely on colour. */
+export const reliefCss = () =>
+  [
+    ...RULES.flatMap((r) => [`::highlight(${r.layer})`, `.${r.layer}`].map((s) => `[data-relief][data-lens="${r.lens}"] ${s}{background-color:transparent}`)),
+    ...["::highlight(weft-active-token)", ".weft-active-token"].map((s) => `[data-relief] ${s}{background-color:transparent;text-decoration:none}`),
+  ].join("\n");
+
+/*
+ * --ground is the slab of plaster the app is cut from and --raised what stands on it. --cast is the colour of a shadow
+ * on the ground, --rim-* the lit and the turned-away edge. The HTML export stays flat and uses --canvas instead.
+ */
 export const THEME_VARS = {
-  light: `--canvas:#ffffff;--chrome:#f7f8f8;--raised:#ffffff;--ink:#1c2024;--ink-2:#596069;--ink-3:#7a828b;--line:#e4e7ea;--hover:#eef0f2;
---accent:#2563d9;--accent-ink:#ffffff;--accent-wash:#e9f0fd;--danger:#b42318;
+  light: `--canvas:#fbfaf9;--chrome:#efeeed;--raised:#f5f3f1;--ink:#17191c;--ink-2:#41474e;--ink-3:#575d65;--line:rgb(60 68 80 / .17);--hover:rgb(60 68 80 / .08);
+--ground:#d8d7d7;--trough:#cccccd;--cast:#a4a9b2;--cast-soft:rgb(74 84 102 / .34);--sunk:#969ca6;--rim-lit:rgb(255 255 255 / .9);--rim-dim:rgb(92 100 116 / .26);--halo:rgb(255 255 255 / .6);
+--clay:#b9430f;--clay-lit:rgb(255 186 150 / .55);--clay-dim:rgb(80 22 0 / .4);--cord:#474d55;--cord-lit:rgb(255 255 255 / .28);--knot:#ff7a35;
+--accent:#1f4fd0;--accent-ink:#ffffff;--accent-wash:rgb(31 79 208 / .12);--danger:#a81f14;
 --lp-1:oklch(0.93 0.045 78 / .24);--lp-2:oklch(0.91 0.065 72 / .34);--lp-3:oklch(0.89 0.085 67 / .44);--lp-4:oklch(0.86 0.105 61 / .56);--lp-5:oklch(0.82 0.13 55 / .7);--lp-6:oklch(0.77 0.15 49 / .8);--lp-7:oklch(0.7 0.17 43 / .88);
 --fork:oklch(0.8 0.1 262 / .45);--fork-strong:oklch(0.72 0.14 262 / .62);
---human:#2563d9;--human-wash:rgb(37 99 217 / .09);--override:#c21f63;--override-wash:rgb(194 31 99 / .13);--splice:#b07300;--splice-wash:rgb(176 115 0 / .15);
---unscored:#9aa2ab;--unscored-wash:rgb(120 130 140 / .08);--active-token:rgb(37 99 217 / .22);
---heat-0:#dfe3e7;--heat-1:#f3cf9f;--heat-2:#ecab66;--heat-3:#dd8138;--heat-4:#c2571a;--series-a:#2563d9;--series-b:#c2571a;--shadow:0 1px 2px rgb(20 25 30 / .06),0 8px 28px rgb(20 25 30 / .13);color-scheme:light`,
-  dark: `--canvas:#17191c;--chrome:#1d2023;--raised:#24272b;--ink:#e3e6e9;--ink-2:#a3abb4;--ink-3:#828b95;--line:#30343a;--hover:#2a2e33;
---accent:#6f9df5;--accent-ink:#0f1318;--accent-wash:#222e44;--danger:#f0857a;
+--human:#1f4fd0;--human-wash:rgb(37 99 217 / .09);--override:#c21f63;--override-wash:rgb(194 31 99 / .13);--splice:#8f5c00;--splice-wash:rgb(176 115 0 / .15);
+--unscored:#757c86;--unscored-wash:rgb(120 130 140 / .08);--active-token:rgb(37 99 217 / .22);
+--series-a:#1f4fd0;--series-b:#b9430f;--shadow:3px 3px 5px rgb(62 72 90 / .22),16px 15px 22px -4px rgb(62 72 90 / .36);color-scheme:light`,
+  dark: `--canvas:#17191c;--chrome:#1d2023;--raised:#3a3e44;--ink:#eceef0;--ink-2:#bcc3ca;--ink-3:#9ba4ad;--line:rgb(255 255 255 / .11);--hover:rgb(255 255 255 / .07);
+--ground:#25282c;--trough:#1c1e21;--cast:#141619;--cast-soft:rgb(4 5 7 / .5);--sunk:#0d0e10;--rim-lit:rgb(255 255 255 / .15);--rim-dim:rgb(0 0 0 / .42);--halo:rgb(255 255 255 / .025);
+--clay:#c24d18;--clay-lit:rgb(255 190 150 / .4);--clay-dim:rgb(50 12 0 / .5);--cord:#8a939e;--cord-lit:rgb(255 255 255 / .3);--knot:#ff8a4a;
+--accent:#8fb2ff;--accent-ink:#0f1318;--accent-wash:rgb(143 178 255 / .16);--danger:#ff9a8d;
 --lp-1:oklch(0.5 0.03 65 / .16);--lp-2:oklch(0.5 0.045 62 / .24);--lp-3:oklch(0.5 0.065 58 / .33);--lp-4:oklch(0.5 0.085 54 / .44);--lp-5:oklch(0.51 0.11 50 / .58);--lp-6:oklch(0.53 0.135 46 / .72);--lp-7:oklch(0.56 0.16 41 / .86);
 --fork:oklch(0.6 0.13 262 / .38);--fork-strong:oklch(0.6 0.17 262 / .62);
---human:#5b8ff0;--human-wash:rgb(91 143 240 / .16);--override:#e0528c;--override-wash:rgb(224 82 140 / .24);--splice:#b98a1e;--splice-wash:rgb(185 138 30 / .26);
---unscored:#6d757e;--unscored-wash:rgb(150 160 170 / .08);--active-token:rgb(111 157 245 / .32);
---heat-0:#3b4047;--heat-1:#6b4c2e;--heat-2:#94602f;--heat-3:#bd7434;--heat-4:#e88f49;--series-a:#5b8ff0;--series-b:#d9752f;--shadow:0 1px 2px rgb(0 0 0 / .4),0 10px 32px rgb(0 0 0 / .5);color-scheme:dark`,
+--human:#8fb2ff;--human-wash:rgb(91 143 240 / .16);--override:#ff7fb0;--override-wash:rgb(224 82 140 / .24);--splice:#e0ad3c;--splice-wash:rgb(185 138 30 / .26);
+--unscored:#7d8690;--unscored-wash:rgb(150 160 170 / .08);--active-token:rgb(111 157 245 / .32);
+--series-a:#7ea6ff;--series-b:#f0823f;--shadow:3px 3px 6px rgb(0 0 0 / .4),16px 15px 24px -4px rgb(0 0 0 / .55);color-scheme:dark`,
 };
 
 export const themeCss = () => `:root{${THEME_VARS.light}}\n:root[data-theme="dark"]{${THEME_VARS.dark}}`;

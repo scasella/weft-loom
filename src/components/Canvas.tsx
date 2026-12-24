@@ -5,13 +5,13 @@ import { activeNode } from "../loom/dag";
 import { allLayers, type Thresholds } from "../loom/lenses";
 import { findSpanIndex } from "../loom/spans";
 import type { LoomNode } from "../loom/types";
+import { ReliefLayer } from "../relief/ReliefLayer";
 import { store } from "../state/store";
 import { useStore } from "../state/useStore";
-import { commandKeys, compareSiblings } from "./commands";
+import { commandKeys } from "./commands";
 import { keyLabel } from "./format";
-import { Icon } from "./Icon";
 import { Inspector } from "./Inspector";
-import { isTouch, useLayout } from "./layout";
+import { useLayout } from "./layout";
 
 const HOVER_MS = 40;
 /** Time on a new token before an open peek moves to it, so the pointer can cross text to reach the popover */
@@ -55,6 +55,47 @@ function bindSurface(surface: EditorSurfaceAdapter): () => void {
   };
   sync();
   return store.subscribe(sync);
+}
+
+/** Raises the words. Without WebGL the colour washes stay, and say the same thing. */
+function raiseWords(surface: EditorSurfaceAdapter, host: HTMLElement): () => void {
+  let layer: ReliefLayer | null = null;
+  let tries = 3;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const sync = () => {
+    const { ready, loom, settings, inspector, tilted } = store.get();
+    if (!ready || !layer) return;
+    layer.tilt(tilted);
+    const node = activeNode(loom);
+    layer.show({ node, lens: settings.lens, thresholds: settings.thresholds, active: inspector?.nodeId === node.id ? inspector.spanIndex : -1 });
+  };
+  const raise = () => {
+    clearTimeout(timer);
+    if (layer || !tries || document.visibilityState === "hidden") return;
+    try {
+      layer = new ReliefLayer(surface, host, () => {
+        layer = null;
+        tries--;
+        store.setRaised(false);
+        timer = setTimeout(raise, 500);
+      });
+      store.setRaised(true);
+      sync();
+    } catch {
+      tries = 0;
+    }
+  };
+  raise();
+  const off = store.subscribe(sync);
+  document.addEventListener("visibilitychange", raise);
+  return () => {
+    clearTimeout(timer);
+    off();
+    document.removeEventListener("visibilitychange", raise);
+    if (!layer) return;
+    layer.destroy();
+    store.setRaised(false);
+  };
 }
 
 /** When the width changes, as it does on folding, the text rewraps. Keep the line being read where it was. */
@@ -148,6 +189,8 @@ export function Canvas({ onEngine }: { onEngine: (e: EngineName) => void }) {
   useEffect(() => surface?.setKeyboard(!(touch && inspectMode)), [surface, touch, inspectMode]);
   useEffect(() => (surface && host.current ? keepPlace(surface, host.current) : undefined), [surface]);
 
+  useEffect(() => (surface && host.current ? raiseWords(surface, host.current) : undefined), [surface]);
+
   // Option-hover peeks; a click in inspect mode, or an Option-click, pins.
   useEffect(() => {
     const el = host.current;
@@ -192,11 +235,22 @@ export function Canvas({ onEngine }: { onEngine: (e: EngineName) => void }) {
       timer = null;
       if (store.get().inspector?.mode === "peek" && !document.querySelector("[data-inspector]:hover")) store.closeInspector();
     };
+    // Seen from the side, the page is only for looking at. A click lays it flat again, and does nothing else.
+    const flat = (e: MouseEvent) => {
+      if (!store.get().tilted) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.type === "click") store.tilt(false);
+    };
+    el.addEventListener("mousedown", flat, true);
+    el.addEventListener("click", flat, true);
     el.addEventListener("mousemove", move);
     el.addEventListener("click", click);
     window.addEventListener("keyup", keyup);
     return () => {
       if (timer) clearTimeout(timer);
+      el.removeEventListener("mousedown", flat, true);
+      el.removeEventListener("click", flat, true);
       el.removeEventListener("mousemove", move);
       el.removeEventListener("click", click);
       window.removeEventListener("keyup", keyup);
@@ -204,10 +258,9 @@ export function Canvas({ onEngine }: { onEngine: (e: EngineName) => void }) {
   }, [surface]);
 
   return (
-    <div className={`relative min-h-0 min-w-0 flex-1 ${inspectMode ? "inspecting" : ""}`}>
-      <div ref={host} className="absolute inset-0" data-canvas />
+    <div className={`pane relative min-h-0 min-w-0 flex-1 ${inspectMode ? "inspecting" : ""}`}>
+      <div ref={host} className="absolute inset-0 isolate" data-canvas />
       <EmptyHint />
-      <SiblingPill />
       {surface && <Inspector surface={surface} />}
     </div>
   );
@@ -218,40 +271,8 @@ function EmptyHint() {
   const touch = useLayout() !== "float";
   if (!empty) return null;
   return (
-    <p className="pointer-events-none absolute inset-x-0 top-14 mx-auto w-[74ch] max-w-full px-6 text-ink-3 touch:top-5 touch:px-5" style={{ font: "var(--text-size)/1.75 var(--text-font)" }}>
+    <p className="pointer-events-none absolute inset-x-0 top-(--text-top) px-(--text-side) text-ink-3" style={{ font: "var(--text-size)/var(--text-line) var(--text-font)" }}>
       {touch ? "Tap Write and type an opening. Then tap Continue." : `Write an opening, then press ${keyLabel(commandKeys("generate"))} to continue it.`}
     </p>
-  );
-}
-
-function SiblingPill() {
-  const loom = useStore((s) => s.loom);
-  const caret = useStore((s) => s.caret);
-  const layout = useLayout();
-  // A sheet would cover it, and a pause puts the popover there.
-  const hidden = useStore((s) => s.inspector !== null && (s.inspector.mode === "paused" || layout === "sheet"));
-  void loom;
-  void caret;
-  const g = store.siblings();
-  if (!g || hidden) return null;
-  const step = (d: 1 | -1) => () => {
-    store.cycleSibling(d);
-    if (!isTouch()) store.surface?.focus();
-  };
-  return (
-    <div className="pop absolute bottom-5 touch:bottom-3 typing:hidden left-1/2 flex -translate-x-1/2 items-center rounded-full! p-0.5" data-testid="sibling-pill">
-      <button className="btn rounded-full px-1.5" onClick={step(-1)} aria-label="Previous sibling branch" title={keyLabel(commandKeys("prev"))}>
-        <Icon name="left" />
-      </button>
-      <span className="px-1 whitespace-nowrap text-ink-2 tabular-nums" aria-live="polite">
-        Branch {g.index + 1} / {g.memberIds.length}
-      </span>
-      <button className="btn rounded-full px-1.5" onClick={step(1)} aria-label="Next sibling branch" title={keyLabel(commandKeys("next"))}>
-        <Icon name="right" />
-      </button>
-      <button className="btn rounded-full px-1.5" onClick={compareSiblings} aria-label="Compare with next sibling" title={`Compare ${keyLabel(commandKeys("compare"))}`}>
-        <Icon name="compare" />
-      </button>
-    </div>
   );
 }

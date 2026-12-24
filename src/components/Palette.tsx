@@ -34,12 +34,12 @@ export function Palette() {
     setTimeout(x.run, 0);
   };
   return (
-    <Modal label="Command palette" onClose={close} className="mx-auto mt-[12vh] w-[min(520px,calc(100vw-32px))] p-0 touch:mt-[calc(var(--app-top)+12px)] touch:max-h-[calc(100dvh-24px)] touch:w-[min(520px,calc(100vw-24px))]">
+    <Modal label="Command palette" onClose={close} className="mx-auto mt-[12vh] w-[min(520px,calc(100vw-32px))] p-0 touch:mt-[calc(var(--app-top)+12px)] touch:max-h-[calc(100dvh-24px)] touch:w-[min(520px,calc(100vw-24px))] dock:ml-[calc(50vw+8px)] dock:w-[calc(50vw-24px)]">
       <input
         autoCapitalize="off"
         autoCorrect="off"
         autoFocus={!isTouch()} // on touch, show the list before the keyboard covers it
-        className="w-full border-b border-line bg-transparent px-4 py-3 text-[15px] outline-none placeholder:text-ink-3"
+        className="w-full border-b border-line bg-transparent px-5 py-3.5 text-[16px] outline-none placeholder:text-ink-3"
         placeholder="Type a command or a branch name"
         aria-label="Search commands"
         role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={shown[at] && `cmd-${shown[at].id}`}
@@ -58,7 +58,7 @@ export function Palette() {
           <li
             key={x.id} id={`cmd-${x.id}`} role="option" aria-selected={k === at}
             ref={(el) => { if (k === at) el?.scrollIntoView({ block: "nearest" }); }}
-            className={`flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-1.5 touch:min-h-11 touch:text-[15px] ${k === at && !isTouch() ? "bg-hover" : ""}`}
+            className={`flex cursor-pointer items-center gap-3 rounded-lg px-3.5 py-2 touch:min-h-11 touch:text-[15px] ${k === at && !isTouch() ? "bg-hover" : ""}`}
             onMouseMove={() => k !== at && setI(k)}
             onClick={() => pick(x)}
           >

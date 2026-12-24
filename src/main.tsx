@@ -1,12 +1,14 @@
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-import { highlightCss, themeCss } from "./engine/highlightCss";
+import { highlightCss, reliefCss, themeCss } from "./engine/highlightCss";
+import { layPlaster } from "./relief/plaster";
 import { store } from "./state/store";
 import "./styles/app.css";
 
 const style = document.createElement("style");
-style.textContent = `${themeCss()}\n${highlightCss(["highlight", "class"])}`;
+style.textContent = `${themeCss()}\n${highlightCss(["highlight", "class"])}\n${reliefCss()}`;
 document.head.append(style);
+layPlaster();
 
 // Lens, theme and font are attributes on <html>: switching one restyles the
 // highlights that are already registered, without touching the text or React.

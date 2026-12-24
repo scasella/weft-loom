@@ -66,6 +66,40 @@ async function colour(p) {
   }, png.toString("base64"));
 }
 
+/** How light the page is at some points, 0 to 255 */
+async function light(p, points) {
+  const png = await p.screenshot();
+  return p.evaluate(async ([b64, points]) => {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+    const c = new OffscreenCanvas(bmp.width, bmp.height).getContext("2d");
+    c.drawImage(bmp, 0, 0);
+    const k = bmp.width / innerWidth;
+    return points.map(([x, y]) => { const d = c.getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data; return Math.round((d[0] + d[1] + d[2]) / 3); });
+  }, [png.toString("base64"), points]);
+}
+/** Lightness of the tiles of visible, surprising words, just above their letters, and of the bare page beside the text. */
+async function tiles(p) {
+  const at = await p.evaluate(() => {
+    const b = document.querySelector("[data-canvas]").getBoundingClientRect();
+    const em = parseFloat(getComputedStyle(document.querySelector(".cm-scroller, textarea.weft-surface")).fontSize);
+    const found = [];
+    for (const s of window.weft.active.spans) {
+      if (s.chosenLogprob > -3 || s.text.trim().length < 3) continue;
+      const r = window.weft.surface.getRectForRange(s.start, s.end);
+      // Near the lower end of the word: there no neighbour's shadow falls, and few letters reach.
+      if (r && r.top > b.top + 30 && r.bottom < b.bottom - 60) found.push([r.right - 6, r.top + r.height / 2 + em * 0.66]);
+    }
+    return { found, page: [b.left + 5, b.bottom - 50] };
+  });
+  const [page, ...raised] = await light(p, [at.page, ...at.found]);
+  return { page, raised };
+}
+const NO_WEBGL = () => {
+  const real = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, ...rest) { return type === "webgl2" ? null : real.call(this, type, ...rest); };
+};
+const NO_OPAQUE = () => delete HTMLTextAreaElement.prototype.createValueRange;
+
 /** The centre of every visible token must map back to that token. */
 const roundTrip = (p) =>
   p.evaluate(() => {
@@ -489,6 +523,138 @@ const scenarios = {
     await p.waitForFunction(() => document.querySelector("[data-inspector]").getBoundingClientRect().left === 0);
     await p.screenshot({ path: path.join(out, "duo-closed.png") });
     return p;
+  },
+
+  async "relief: surprising words stand up, and stay under their words while the text scrolls"() {
+    let last;
+    for (const init of [undefined, NO_OPAQUE]) {
+      if (last) await last.context().close();
+      const p = (last = await open({ init, context: { viewport: { width: 1000, height: 700 } } }));
+      const up = async (when) => {
+        await p.waitForTimeout(500);
+        const { page, raised } = await tiles(p);
+        assert.ok(raised.length >= 3, `${when}: enough words to look at, ${raised.length}`);
+        const lit = raised.filter((v) => v > page + 12).length;
+        assert.ok(lit >= raised.length * 0.8, `${when}: ${lit} of ${raised.length} tiles are lighter than the page (${page}): ${raised}`);
+      };
+      await up("at rest");
+      await p.mouse.move(300, 300);
+      await p.mouse.wheel(0, 230);
+      await up("scrolled");
+      await p.evaluate(() => window.weft.setLens("clean"));
+      await p.waitForTimeout(700);
+      const flat = await tiles(p);
+      assert.ok(flat.raised.filter((v) => v > flat.page + 12).length === 0, `clean lies flat: ${flat.raised} on ${flat.page}`);
+      await p.evaluate(() => window.weft.setLens("surprise"));
+      await p.waitForTimeout(500);
+      // Text that goes on below the page must not show through on the controls.
+      const clip = await p.evaluate(() => { const b = document.querySelector("[data-canvas]").getBoundingClientRect(); return { x: 0, y: b.bottom, width: b.width, height: innerHeight - b.bottom }; });
+      const on = await p.screenshot({ clip });
+      await p.addStyleTag({ content: ".weft-relief { visibility: hidden }" });
+      assert.ok(on.equals(await p.screenshot({ clip })), "no tiles on the controls");
+    }
+    return last;
+  },
+
+  async "relief: without WebGL, or when its memory is taken away, colour says the same"() {
+    const p = await open({ init: NO_WEBGL });
+    assert.equal(await p.evaluate(() => "relief" in document.documentElement.dataset), false);
+    const painted = await colour(p);
+    assert.ok(painted.warm > 5000, `washes are painted: ${JSON.stringify(painted)}`);
+    assert.equal(await p.getByTestId("tilt").count(), 0, "nothing to tilt");
+    await p.keyboard.press("Alt+t");
+    assert.equal(await p.evaluate(() => window.weft.get().tilted), false);
+    await p.context().close();
+
+    const q = await open();
+    await q.evaluate(() => {
+      const c = document.querySelector(".weft-relief canvas");
+      c.getContext("webgl2").getExtension("WEBGL_lose_context").loseContext();
+    });
+    await q.waitForFunction(() => !("relief" in document.documentElement.dataset));
+    await q.waitForFunction(() => "relief" in document.documentElement.dataset && document.querySelectorAll(".weft-relief canvas").length === 1);
+    await q.waitForTimeout(500);
+    const { page, raised } = await tiles(q);
+    assert.ok(raised.filter((v) => v > page + 12).length >= raised.length * 0.8, "the tiles come back");
+    return q;
+  },
+
+  async "relief: tilting the page is only for looking"() {
+    const p = await open();
+    const before = await state(p);
+    const at = await rectOf(p, await token(p, " eleven"));
+    const flat = async () => {
+      await p.waitForFunction(() => !document.querySelector(".weft-side"));
+      assert.equal(await p.getByTestId("tilt").getAttribute("aria-pressed"), "false");
+    };
+    await p.getByTestId("tilt").click();
+    await p.waitForTimeout(900);
+    assert.equal(await p.getByTestId("tilt").getAttribute("aria-pressed"), "true");
+    assert.equal(await p.locator(".weft-side").count(), 1);
+    const side = await colour(p);
+    assert.ok(side.warm > 5000, `the coloured sides show: ${JSON.stringify(side)}`);
+    await p.screenshot({ path: path.join(out, "tilt.png") });
+    // A click lays the page flat, and neither moves the caret nor inspects.
+    await p.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    await flat();
+    assert.deepEqual(await state(p), before);
+    await p.keyboard.press("Alt+t");
+    await p.locator(".weft-side").waitFor();
+    await p.keyboard.press("Escape");
+    await flat();
+    // So does writing: the words have to be where they are typed.
+    await p.keyboard.press("Alt+t");
+    await p.locator(".weft-side").waitFor();
+    await p.focus(".weft-surface");
+    await p.keyboard.type("x");
+    await flat();
+    return p;
+  },
+
+  async "folding phone: upright, the text is above the hinge and the tools below it"() {
+    // Safari's bar is 84 px high on an upright Duo, and 132 px with a row of tabs.
+    const p = await open({
+      init: () => {
+        delete HTMLTextAreaElement.prototype.createValueRange;
+        window.bar = 84;
+        Object.defineProperty(window, "outerHeight", { get: () => innerHeight + window.bar });
+      },
+      context: { viewport: { width: 669, height: 867 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 },
+    });
+    const box = (sel) => p.evaluate((s) => document.querySelector(s).getBoundingClientRect().toJSON(), sel);
+    const word = await rectOf(p, await token(p, " eleven"));
+    for (const [bar, height] of [[84, 867], [132, 819]]) {
+      await p.evaluate((b) => void (window.bar = b), bar);
+      await p.setViewportSize({ width: 669, height });
+      await p.waitForTimeout(300);
+      const hinge = (height + bar) / 2 - bar;
+      const close = (a, what) => assert.ok(Math.abs(a - hinge) <= 1, `${what} at the hinge (${hinge}): ${a}`);
+      close((await box("main")).bottom, "the page ends");
+      assert.ok((await box("footer")).top >= hinge - 1 && (await box("aside")).bottom <= height, "the tools fit below it");
+      await p.touchscreen.tap(word.x + word.width / 2, word.y + word.height / 2);
+      await p.locator("[data-inspector]").waitFor();
+      close((await box("[data-inspector]")).top, "the inspector starts");
+      if (bar === 84) await p.screenshot({ path: path.join(out, "duo-upright.png") });
+      await p.evaluate(() => window.weft.closeInspector());
+    }
+    return p;
+  },
+
+  async "small phones: upright or on their side, the text has room and every key is on the screen"() {
+    let last;
+    for (const [width, height] of [[844, 390], [932, 430], [320, 568], [375, 667]]) {
+      if (last) await last.context().close();
+      const p = (last = await open({ init: NO_OPAQUE, context: { viewport: { width, height }, hasTouch: true, isMobile: true } }));
+      const seen = await p.evaluate(() => ({
+        text: document.querySelector("[data-canvas]").getBoundingClientRect().height / innerHeight,
+        covered: !!document.querySelector("aside") && document.querySelector("aside").getBoundingClientRect().left < document.querySelector("main").getBoundingClientRect().right,
+        off: [...document.querySelectorAll("header *, footer *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && !e.closest(".sr-only") && (r.right > innerWidth + 1 || r.left < -1 || r.bottom > innerHeight + 1); }).map((e) => e.textContent || e.tagName),
+      }));
+      assert.ok(seen.text > 0.55, `${width}x${height}: the text has ${Math.round(seen.text * 100)}% of the height`);
+      assert.equal(seen.covered, false, `${width}x${height}: the rail does not start out over the text`);
+      assert.deepEqual(seen.off, [], `${width}x${height}: off the screen`);
+    }
+    return last;
   },
 
   async "work survives a reload, and exports round-trip"() {
