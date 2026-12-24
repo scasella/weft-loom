@@ -637,6 +637,46 @@ const scenarios = {
     return q;
   },
 
+  async "switching branches: the words both share stay where they are, and the change is on the screen"() {
+    const pages = await Promise.all([[951, 585, noOpaqueRange], [382, 580, noOpaqueRange], [951, 585, () => {}]].map(async ([width, height, init]) => {
+      const p = await open({ init, context: { viewport: { width, height }, hasTouch: true, isMobile: true } });
+      const got = await p.evaluate(async () => {
+        const w = window.weft, { scroller } = w.surface, wait = (ms) => new Promise((k) => setTimeout(k, ms));
+        const { nodes, rootId } = w.get().loom;
+        const y = (at) => w.surface.getRectForRange(at, at + 1)?.top - scroller.getBoundingClientRect().top;
+        const found = [];
+        for (const n of Object.values(nodes).filter((n) => n.parentId === rootId)) {
+          for (const from of ["top", "end", "middle"]) for (const [a, b, caret] of [[rootId, n.id, n.forkCharOffset], [n.id, rootId, 1e6]]) {
+            w.activate(a, 0);
+            await wait(60);
+            scroller.scrollTop = { top: 0, end: 1e6, middle: 200 }[from];
+            await wait(60);
+            const was = w.active.text, fork = y(n.forkCharOffset), at = scroller.scrollTop;
+            w.activate(b, caret);
+            const now = w.active.text;
+            let k = 0;
+            while (k < now.length && now[k] === was[k]) k++;
+            await wait(60);
+            found.push({ from, to: b === rootId ? "trunk" : "branch", fork, moved: scroller.scrollTop - at, change: y(Math.min(k, now.length - 1)), view: scroller.clientHeight });
+          }
+        }
+        return found;
+      });
+      assert.ok(got.length >= 12);
+      for (const g of got) {
+        const says = JSON.stringify(g);
+        assert.ok(g.change >= 0 && g.change < g.view - 20, `the change can be seen: ${says}`);
+        // In view, clear of where the page fades out: then nothing has to move. Where the two part may lie a word later.
+        if (g.fork > 20 && g.fork < g.view - 100) assert.equal(g.moved, 0, says);
+        // Just below: no further than that takes. Further off than half a view: to the middle.
+        else if (g.from === "top" && g.fork < g.view * 1.4) assert.ok(g.moved < g.fork - g.view + 160, `no further than needed: ${says}`);
+      }
+      return p;
+    }));
+    for (const p of pages.slice(1)) await p.context().close();
+    return pages[0];
+  },
+
   async "relief: in the dark the page is calm, and taller words are lighter"() {
     for (const init of [noOpaqueRange, () => {}]) {
       const p = await open({ init, context: { viewport: { width: 951, height: 585 }, hasTouch: true, isMobile: true, colorScheme: "dark" } });

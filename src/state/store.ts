@@ -1,3 +1,4 @@
+import { revealTurn } from "../engine/turn";
 import type { EditorSurfaceAdapter } from "../engine/types";
 import {
   activeNode, appendTokens, applyEdit, applyScores, createLoom, deleteBranch, descendants, forkAt, forkWithToken, getNode, patchMeta, pathToRoot, setActive, type SiblingGroup, siblingGroups, siblingsAtCaret, spliceToken,
@@ -8,7 +9,7 @@ import { distributionStats } from "../loom/math";
 import { lfStream } from "../loom/newlines";
 import { loadLoom, saveLoom } from "../loom/persist";
 import { importLoom } from "../loom/serialize";
-import { findSpanIndex, spanAtCaret } from "../loom/spans";
+import { findSpanIndex, partingWord, spanAtCaret } from "../loom/spans";
 import type { Loom, LoomNode, NodeMeta, ScoredToken, TokenCandidate, TokenSpan } from "../loom/types";
 import { RescoreUnsupportedError } from "../providers/types";
 import { loadSettings, makeProvider, saveSettings, type Settings } from "./settings";
@@ -32,6 +33,8 @@ export interface AppState {
   loom: Loom;
   settings: Settings;
   caret: number;
+  /** How often another branch was put on the page. Typing that starts a branch does not count: the page stays the same. */
+  turns: number;
   inspector: Inspector | null;
   /** Node ids with a live generation */
   streaming: ReadonlySet<string>;
@@ -68,6 +71,7 @@ export class WeftStore {
       loom: createLoom(""),
       settings: loadSettings(),
       caret: 0,
+      turns: 0,
       inspector: null,
       streaming: new Set(),
       scoring: null,
@@ -186,12 +190,22 @@ export class WeftStore {
   activate(id: string, caret?: number) {
     if (!this.state.loom.nodes[id]) return;
     this.flush();
-    const loom = setActive(this.state.loom, id);
-    const len = getNode(loom, id).text.length;
-    const at = Math.min(caret ?? this.state.caret, len);
-    this.set({ loom, inspector: null, caret: at });
-    this.surface?.setSelection(at);
-    this.surface?.revealOffset(at);
+    this.turnTo(setActive(this.state.loom, id), caret);
+  }
+
+  /**
+   * Puts the loom's active branch on the page. The words it shares with the one before stay where they are, and the
+   * place where the two part is brought into view if it is not there already.
+   */
+  private turnTo(loom: Loom, caret = this.state.caret) {
+    const was = this.active.text;
+    const { text } = activeNode(loom);
+    const at = Math.min(caret, text.length);
+    this.set({ loom, inspector: null, caret: at, turns: this.state.turns + Number(text !== was) });
+    if (!this.surface) return;
+    this.surface.setSelection(at);
+    if (text === was) this.surface.revealOffset(at);
+    else revealTurn(this.surface, partingWord(was, text));
   }
 
   siblings(): SiblingGroup | null {
@@ -464,8 +478,7 @@ export class WeftStore {
     const removed = ids.map((x) => loom.nodes[x]);
     for (const x of ids) this.stop(x);
     const wasActive = loom.activeId;
-    this.set({ loom: deleteBranch(this.state.loom, id) });
-    this.activate(this.state.loom.activeId);
+    this.turnTo(deleteBranch(this.state.loom, id));
     this.toast(ids.length > 1 ? `Deleted ${ids.length} branches.` : "Deleted 1 branch.", "info", {
       label: "Undo",
       run: () => {
@@ -475,8 +488,9 @@ export class WeftStore {
         if (!p || cur.nodes[id] || p.text.slice(0, n.forkCharOffset!) !== n.text.slice(0, n.forkCharOffset!)) return this.toast("That branch can no longer be restored.");
         const nodes = { ...cur.nodes, ...Object.fromEntries(removed.map((r) => [r.id, r])) };
         nodes[parentId] = { ...p, childrenIds: [...p.childrenIds, id] };
-        this.set({ loom: { ...cur, nodes } });
-        if (ids.includes(wasActive)) this.activate(wasActive);
+        const back = { ...cur, nodes };
+        if (ids.includes(wasActive)) this.turnTo(setActive(back, wasActive));
+        else this.set({ loom: back });
       },
     });
   }

@@ -53,6 +53,17 @@ export function commonPrefixLength(a: string, b: string): number {
   return Math.min(snapToCodePoint(a, i), snapToCodePoint(b, i));
 }
 
+/** Where two texts part, moved back to the start of that word, so that nobody is shown half of one. */
+export function partingWord(a: string, b: string): number {
+  const at = commonPrefixLength(a, b);
+  const inWord = (s: string, i: number) => /[\p{L}\p{N}'\u2019]/u.test(s[i] ?? "");
+  if (!inWord(a, at) && !inWord(b, at)) return at;
+  let i = at;
+  while (i > 0 && inWord(a, i - 1)) i--;
+  // Scripts without spaces run on for whole lines.
+  return at - i > 40 ? at : i;
+}
+
 export interface TextEdit {
   /** first changed offset */
   start: number;

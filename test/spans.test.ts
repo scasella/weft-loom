@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyScores, appendTokens, createLoom, getNode } from "../src/loom/dag";
 import { normalizeOffsets, TokenNewlines } from "../src/loom/newlines";
-import { assertAligned, commonPrefixLength, diffText, editRanges, findSpanIndex, invalidateFrom, spanAtCaret } from "../src/loom/spans";
+import { assertAligned, commonPrefixLength, diffText, editRanges, findSpanIndex, invalidateFrom, partingWord, spanAtCaret } from "../src/loom/spans";
 import { assembleAll, incompleteTailLength } from "../src/loom/utf8";
 import { tok, toks } from "./helpers";
 
@@ -131,5 +131,24 @@ describe("applyScores", () => {
     const l = createLoom("abc");
     expect(() => applyScores(l, l.rootId, toks("ab", "X"))).toThrow(/line up/);
     expect(() => applyScores(l, l.rootId, toks("ab"))).toThrow(/cover 2 of 3/);
+  });
+});
+
+describe("where two branches part", () => {
+  it("is the start of the first word that differs, not a letter inside it", () => {
+    expect(partingWord("the old house", "the olive tree")).toBe(4);
+    expect(partingWord("the old house", "the new house")).toBe(4);
+    expect(partingWord("it wasn't", "it wasn\u2019t")).toBe(3);
+  });
+  it("counts a word that goes on as changed, and one that is only followed by something else as shared", () => {
+    expect(partingWord("a light", "a lighthouse")).toBe(2);
+    expect(partingWord("a light.", "a light, then")).toBe(7);
+    expect(partingWord("a light", "a light and more")).toBe(7);
+  });
+  it("copes with nothing shared, nothing different, and scripts without spaces", () => {
+    expect(partingWord("yes", "no")).toBe(0);
+    expect(partingWord("same", "same")).toBe(4);
+    const long = "\u4f60".repeat(60);
+    expect(partingWord(long + "\u597d", long + "\u4e16")).toBe(60);
   });
 });
