@@ -1,5 +1,9 @@
 @import "tailwindcss";
 
+@custom-variant touch (@media (pointer: coarse));
+@custom-variant dock (@media (pointer: coarse) and (min-width: 860px) and (orientation: landscape));
+@custom-variant typing (:root[data-keyboard] &);
+
 @theme inline {
   --color-canvas: var(--canvas);
   --color-chrome: var(--chrome);
@@ -22,6 +26,8 @@
   --font-mono-text: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   --text-font: var(--font-sans-text);
   --text-size: 18px;
+  --app-top: 0px;
+  --app-height: 100%;
 }
 :root[data-font="mono"] {
   --text-font: var(--font-mono-text);
@@ -147,15 +153,44 @@ input[type="range"]::-moz-range-thumb {
   border: 1.5px solid var(--accent);
 }
 
+/* Touch: finger-sized controls, and nothing under 16px that can take focus, because iOS zooms in on it. */
+@media (pointer: coarse) {
+  :root[data-font="mono"] {
+    --text-size: 16px;
+  }
+  body {
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  input:not([type="range"]),
+  select,
+  textarea.field {
+    font-size: 16px !important;
+  }
+  .weft-surface,
+  .weft-surface-cm .cm-content {
+    padding: 20px max(20px, calc((100% - 74ch) / 2)) 70vh;
+  }
+  input[type="range"] {
+    height: 40px;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    width: 24px;
+    height: 24px;
+    margin-top: -10.5px;
+  }
+}
+
 @layer components {
   .btn {
-    @apply inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] whitespace-nowrap text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent;
+    @apply inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] whitespace-nowrap text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent touch:h-10 touch:min-w-10 touch:justify-center touch:px-2.5 touch:text-[14px];
   }
   .btn[aria-pressed="true"] {
     @apply bg-accent-wash text-accent;
   }
   .field {
-    @apply h-8 w-full rounded-md border border-line bg-canvas px-2 text-[13px] text-ink placeholder:text-ink-3;
+    @apply h-8 touch:h-11 w-full rounded-md border border-line bg-canvas px-2 text-[13px] text-ink placeholder:text-ink-3;
   }
   .kbd {
     @apply font-[inherit] text-[11.5px] text-ink-3;

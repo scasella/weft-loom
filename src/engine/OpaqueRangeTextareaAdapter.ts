@@ -235,6 +235,9 @@ export class OpaqueRangeTextareaAdapter implements EditorSurfaceAdapter {
     if (r.top < box.top + 48) this.el.scrollTop += r.top - box.top - 120;
     else if (r.bottom > box.bottom - below) this.el.scrollTop += r.bottom - box.bottom + below + 64;
   }
+  setKeyboard(on: boolean) {
+    this.el.inputMode = on ? "" : "none";
+  }
   setSpellcheck(on: boolean) {
     this.el.spellcheck = on;
   }

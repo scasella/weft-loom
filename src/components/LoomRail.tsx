@@ -23,6 +23,7 @@ export function LoomRail() {
   const [view, setView] = useState({ x: 0, y: 0, k: 1 });
   const [hover, setHover] = useState<string | null>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
 
   useEffect(() => {
     const ro = new ResizeObserver(([e]) => setSize({ w: e.contentRect.width, h: e.contentRect.height }));
@@ -73,8 +74,10 @@ export function LoomRail() {
   };
 
   return (
-    <aside className="flex w-[264px] shrink-0 flex-col border-l border-line bg-chrome max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-20 max-md:shadow-pop" aria-label="Loom Rail">
-      <div className="flex h-9 items-center px-3">
+    <>
+    <button className="absolute inset-0 z-20 bg-black/25 md:hidden" onClick={() => store.settings({ railOpen: false })} aria-label="Close Loom Rail" tabIndex={-1} />
+    <aside className="flex w-[264px] shrink-0 flex-col border-l border-line bg-chrome max-md:absolute max-md:inset-y-0 max-md:right-0 max-md:z-20 max-md:shadow-pop dock:grid dock:w-1/2 dock:grid-cols-[minmax(0,1fr)_208px] dock:grid-rows-[auto_minmax(0,1fr)]" aria-label="Loom Rail">
+      <div className="flex h-9 items-center px-3 touch:h-11 dock:col-span-2">
         <h2 className="font-medium">{threads.length === 1 ? "1 branch" : `${threads.length} branches`}</h2>
         <div className="ml-auto flex">
           <button className="btn px-2" onClick={() => zoom(1 / 1.4)} aria-label="Zoom out">{"\u2212"}</button>
@@ -87,13 +90,34 @@ export function LoomRail() {
       <div
         ref={box}
         className="relative min-h-0 flex-1 cursor-grab touch-none overflow-hidden active:cursor-grabbing"
-        onPointerDown={(e) => (drag.current = { x: e.clientX, y: e.clientY, moved: false })}
+        onPointerDown={(e) => {
+          fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          drag.current = { x: e.clientX, y: e.clientY, moved: fingers.current.size > 1 };
+        }}
+        onPointerUp={(e) => fingers.current.delete(e.pointerId)}
+        onPointerCancel={(e) => fingers.current.delete(e.pointerId)}
+        onPointerLeave={(e) => fingers.current.delete(e.pointerId)}
         onPointerMove={(e) => {
           const d = drag.current;
+          const others = [...fingers.current].filter(([id]) => id !== e.pointerId);
+          const was = fingers.current.get(e.pointerId);
+          if (was && others.length) {
+            // Pinch: zoom about the finger that is not moving.
+            const still = others[0][1];
+            const f = Math.hypot(e.clientX - still.x, e.clientY - still.y) / Math.max(1, Math.hypot(was.x - still.x, was.y - still.y));
+            fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            const r = box.current!.getBoundingClientRect();
+            setView((v) => {
+              const k = Math.max(0.4, Math.min(8, v.k * f));
+              return { k, x: still.x - r.left - ((still.x - r.left - v.x) * k) / v.k, y: still.y - r.top - ((still.y - r.top - v.y) * k) / v.k };
+            });
+            return;
+          }
+          if (was) fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
           if (!d || !e.buttons) return;
           const dx = e.clientX - d.x;
           const dy = e.clientY - d.y;
-          if (!d.moved && Math.hypot(dx, dy) < 4) return;
+          if (!d.moved && Math.hypot(dx, dy) < (e.pointerType === "touch" ? 9 : 4)) return;
           drag.current = { x: e.clientX, y: e.clientY, moved: true };
           setView((v) => ({ ...v, x: v.x + dx, y: v.y + dy }));
         }}
@@ -127,7 +151,7 @@ export function LoomRail() {
                     aria-label={`${nodeName(loom, t.id)}, ${node.spans.length} tokens${mean === null ? "" : `, mean entropy ${mean.toFixed(2)} nats`}`}
                     onClick={(e) => open(t.id, e.shiftKey)}
                     onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), (drag.current = null), open(t.id, e.shiftKey))}
-                    onPointerEnter={() => setHover(t.id)} onPointerLeave={() => setHover(null)} onFocus={() => setHover(t.id)} onBlur={() => setHover(null)}
+                    onPointerEnter={(e) => e.pointerType !== "touch" && setHover(t.id)} onPointerLeave={() => setHover(null)} onFocus={(e) => e.currentTarget.matches(":focus-visible") && setHover(t.id)} onBlur={() => setHover(null)}
                   />
                 </g>
               );
@@ -137,6 +161,7 @@ export function LoomRail() {
       </div>
       <NodeCard loom={loom} id={hover && loom.nodes[hover] ? hover : loom.activeId} hovering={hover !== null && hover !== loom.activeId} />
     </aside>
+    </>
   );
 }
 
@@ -145,7 +170,7 @@ function NodeCard({ loom, id, hovering }: { loom: Loom; id: string; hovering: bo
   const mean = meanEntropy(n);
   const own = snippet(n.text.slice(n.forkCharOffset ?? 0), 110);
   return (
-    <div className="h-[158px] shrink-0 border-t border-line px-3 py-2.5" data-testid="node-card">
+    <div className="h-[158px] shrink-0 border-t border-line px-3 py-2.5 touch:h-auto dock:overflow-y-auto dock:border-t-0 dock:border-l" data-testid="node-card">
       {hovering ? (
         <p className="truncate font-medium">{nodeName(loom, id)}</p>
       ) : (
@@ -163,11 +188,11 @@ function NodeCard({ loom, id, hovering }: { loom: Loom; id: string; hovering: bo
         {n.spans.length} tokens{mean !== null && `, mean entropy ${mean.toFixed(2)} nats`}
         {n.meta.dirty && ", edited"}
       </p>
-      <p className="mt-1 line-clamp-2 text-ink-2">{own || "Nothing written yet."}</p>
+      <p className="mt-1 line-clamp-2 text-ink-2 dock:line-clamp-5">{own || "Nothing written yet."}</p>
       {hovering ? (
         <p className="mt-1.5 text-[11.5px] text-ink-3">Click to open, Shift-click to compare</p>
       ) : (
-        <div className="mt-1 -ml-2 flex">
+        <div className="mt-1 -ml-2 flex flex-wrap">
           <button className="btn" aria-pressed={!!n.meta.pinned} onClick={() => store.patchMeta(id, { pinned: !n.meta.pinned })}>
             <Icon name="pin" size={13} />
             {n.meta.pinned ? "Pinned" : "Pin"}

@@ -40,7 +40,11 @@ export class CodeMirrorFallbackAdapter implements EditorSurfaceAdapter {
           history(),
           keymap.of([...historyKeymap, ...defaultKeymap.filter((k) => !/Mod-|Ctrl-|Alt-/.test((k.key ?? "") + (k.mac ?? "")))]),
           EditorView.lineWrapping,
+          // On a wide screen Safari floats a bar above its keyboard and counts the space behind it as visible, so type clear of it.
+          EditorView.scrollMargins.of(() => (document.documentElement.hasAttribute("data-keyboard") ? { bottom: 80 } : null)),
           decorationField,
+          // Through the facet, because CodeMirror rewrites this attribute whenever focus changes.
+          EditorView.editorAttributes.of({ class: "weft-surface-cm" }),
           EditorView.contentAttributes.of({ "aria-label": "Loom text", spellcheck: "false", autocorrect: "off", autocapitalize: "off" }),
           EditorView.updateListener.of((u) => {
             if (u.docChanged && !this.programmatic) {
@@ -56,7 +60,6 @@ export class CodeMirrorFallbackAdapter implements EditorSurfaceAdapter {
         ],
       }),
     });
-    this.view.dom.classList.add("weft-surface-cm");
   }
 
   destroy() {
@@ -170,6 +173,9 @@ export class CodeMirrorFallbackAdapter implements EditorSurfaceAdapter {
     if (r && r.top > box.getBoundingClientRect().top + 48) {
       if (r.bottom > bottom - below) box.scrollTop += r.bottom - bottom + below + 64;
     } else this.view.dispatch({ effects: EditorView.scrollIntoView(at, { y: "nearest", yMargin: 120 }) });
+  }
+  setKeyboard(on: boolean) {
+    this.view.contentDOM.inputMode = on ? "" : "none";
   }
   setSpellcheck(on: boolean) {
     this.view.contentDOM.spellcheck = on;

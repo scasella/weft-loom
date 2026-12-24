@@ -338,6 +338,64 @@ const scenarios = {
     return p;
   },
 
+  async "folding phone: tap to inspect, two halves when open, and folding keeps your place"() {
+    // The sizes Safari gives a page on an iPhone Duo, closed and open. Safari has no OpaqueRange.
+    const closed = { width: 382, height: 580 };
+    const inner = { width: 951, height: 543 };
+    const p = await open({ init: noOpaqueRange, context: { viewport: closed, hasTouch: true, isMobile: true } });
+    const box = (sel) => p.evaluate((q) => document.querySelector(q)?.getBoundingClientRect().toJSON(), sel);
+    const tap = async (text) => {
+      const r = await rectOf(p, await token(p, text));
+      await p.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
+      await p.waitForFunction((t) => window.weft.inspectedSpan()?.text === t, text);
+    };
+    const fits = async (where) => assert.deepEqual(await p.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, [...document.querySelectorAll("header button, footer button, footer span")].filter((e) => e.offsetWidth > 1 && e.getBoundingClientRect().right > innerWidth + 1).length]), [true, 0], where);
+
+    await fits("closed");
+    assert.ok((await box("header")).height + (await box("[data-testid=lens-bar]")).height < 145, "controls stay compact");
+    assert.equal(await p.locator("aside").count(), 0);
+    await tap(" beneath");
+    const sheet = await box("[data-inspector]");
+    const word = await rectOf(p, await token(p, " beneath"));
+    assert.ok(sheet.width === closed.width && word.bottom <= sheet.top, "the sheet leaves its token visible");
+    assert.equal(await p.evaluate(() => document.querySelector(".cm-content").inputMode), "none", "inspecting does not raise the keyboard");
+    for (const h of await p.evaluate(() => [...document.querySelectorAll("[data-inspector] button")].map((b) => b.offsetHeight))) assert.ok(h >= 40, `finger-sized: ${h}`);
+
+    // The editor keeps its own look when it gains and loses focus.
+    const look = () => p.evaluate(() => { const c = getComputedStyle(document.querySelector(".cm-content")); return [c.fontFamily, c.fontSize, c.padding, document.querySelector(".cm-editor").classList.contains("weft-surface-cm")]; });
+    await p.getByLabel("Close inspector").click();
+    await p.evaluate(() => document.activeElement.blur());
+    const blurred = await look();
+    await p.getByRole("button", { name: "Write", exact: true }).click();
+    assert.ok(await p.evaluate(() => document.activeElement.classList.contains("cm-content") && document.activeElement.inputMode !== "none"));
+    assert.deepEqual(await look(), blurred);
+    assert.equal(blurred[3], true);
+
+    // Unfold: the line being read stays put, and the tools appear on the other half.
+    await p.getByRole("button", { name: "Inspect", exact: true }).click();
+    const top = () => p.evaluate(() => { const b = document.querySelector("[data-canvas]").getBoundingClientRect(); return window.weft.active.spans.find((s) => window.weft.surface.getRectForRange(s.start, s.end)?.top >= b.top)?.start; });
+    await p.evaluate(() => (document.querySelector(".cm-scroller").scrollTop = 420));
+    await p.waitForTimeout(300);
+    const reading = await top();
+    await p.setViewportSize(inner);
+    await p.locator("aside").waitFor();
+    await p.waitForTimeout(300);
+    assert.ok(Math.abs((await top()) - reading) < 60, `kept its place: ${reading} -> ${await top()}`);
+    await fits("open");
+    assert.equal((await box("main")).right, inner.width / 2);
+    assert.equal((await box("aside")).left, inner.width / 2);
+    await p.evaluate(() => (document.querySelector(".cm-scroller").scrollTop = 0));
+    await tap(" beneath");
+    assert.equal((await box("[data-inspector]")).left, inner.width / 2);
+    await p.screenshot({ path: path.join(out, "duo-open.png") });
+
+    await p.setViewportSize(closed);
+    await p.waitForFunction(() => !document.querySelector("aside"));
+    await p.waitForFunction(() => document.querySelector("[data-inspector]").getBoundingClientRect().left === 0);
+    await p.screenshot({ path: path.join(out, "duo-closed.png") });
+    return p;
+  },
+
   async "work survives a reload, and exports round-trip"() {
     const p = await open();
     const t = await token(p, " tide").then((x) => x ?? token(p, " island"));

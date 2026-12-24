@@ -45,8 +45,8 @@ export function DiffModal() {
   const same = data.from >= a.text.length && data.from >= b.text.length;
 
   return (
-    <Modal label="Compare branches" onClose={() => store.closeDiff()} className="m-auto flex h-[min(760px,calc(100vh-48px))] w-[min(1080px,calc(100vw-48px))] max-w-none flex-col p-0">
-      <header className="flex items-center gap-3 border-b border-line px-4 py-2.5">
+    <Modal label="Compare branches" onClose={() => store.closeDiff()} className="m-auto flex h-[min(760px,calc(100vh-48px))] w-[min(1080px,calc(100vw-48px))] max-w-none flex-col p-0 touch:h-dvh touch:max-h-none touch:w-screen touch:rounded-none touch:border-0">
+      <header className="flex items-center gap-3 border-b border-line px-4 py-2.5 touch:py-1">
         <h2 className="text-[14px] font-semibold">Compare branches</h2>
         <span className="text-ink-3 tabular-nums">Part at character {data.from}</span>
         <button className="btn ml-auto px-1.5" onClick={() => store.closeDiff()} aria-label="Close comparison">
@@ -69,7 +69,7 @@ export function DiffModal() {
         </div>
         {table ? <Table spans={data.spans} names={names} /> : <Curves spans={data.spans} metric={metric} at={at} setAt={setAt} />}
       </section>
-      <div className="grid min-h-0 flex-1 grid-cols-2 divide-x divide-line">
+      <div className="grid min-h-0 flex-1 grid-cols-2 divide-x divide-line max-sm:grid-cols-1 max-sm:grid-rows-2 max-sm:divide-x-0 max-sm:divide-y">
         {[a, b].map((n, i) => (
           <Column key={n.id} node={n} name={names[i]} series={"ab"[i]} from={data.from} spans={data.spans[i]} metric={metric} at={at} setAt={setAt} />
         ))}
@@ -121,7 +121,7 @@ function Curves({ spans, metric, at, setAt }: { spans: [TokenSpan[], TokenSpan[]
           </g>
         ))}
         {xs.map((t) => (
-          <text key={t} x={x(t)} y={H - 4} textAnchor={t ? "middle" : "start"} fontSize={11} fill="var(--ink-3)">{t ? `+${t}` : "fork, nats per token"}</text>
+          <text key={t} x={x(t)} y={H - 4} textAnchor={t ? "middle" : "start"} fontSize={11} fill="var(--ink-3)">{t ? `+${t}` : w < 760 ? "fork" : "fork, nats per token"}</text>
         ))}
         {i !== null && <line x1={x(i)} x2={x(i)} y1={M.t} y2={H - M.b} stroke="var(--ink-3)" />}
         {spans.map((s, k) => <path key={k} d={line(s)} fill="none" stroke={`var(--series-${"ab"[k]})`} strokeWidth={2} strokeLinejoin="round" />)}

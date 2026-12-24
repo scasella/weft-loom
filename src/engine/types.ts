@@ -26,4 +26,6 @@ export interface EditorSurfaceAdapter {
   /** Bring an offset into view, with at least `below` pixels of room under it when the text allows */
   revealOffset(offset: number, below?: number): void;
   setSpellcheck(on: boolean): void;
+  /** Whether focusing the text may raise an on-screen keyboard */
+  setKeyboard(on: boolean): void;
 }

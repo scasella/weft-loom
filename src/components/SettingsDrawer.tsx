@@ -27,7 +27,7 @@ export function SettingsDrawer({ engine }: { engine: EngineName | null }) {
   const sampling = (p: Partial<Settings["sampling"]>) => set({ sampling: { ...s.sampling, ...p } });
   return (
     <Modal label="Settings" onClose={close} className="my-0 mr-0 ml-auto h-dvh max-h-none w-[min(400px,100vw)] max-w-none overflow-y-auto rounded-none border-y-0 border-r-0 p-0">
-      <header className="sticky top-0 z-10 flex items-center border-b border-line bg-raised px-5 py-2.5">
+      <header className="sticky top-0 z-10 flex items-center border-b border-line bg-raised px-5 py-2.5 touch:py-1">
         <h2 className="text-[14px] font-semibold">Settings</h2>
         <button className="btn ml-auto px-1.5" onClick={close} aria-label="Close settings"><Icon name="close" /></button>
       </header>
@@ -248,7 +248,7 @@ function Choice<T extends string>({ label, value, options, onChange, disabled = 
       <span className="text-ink-2">{label}</span>
       <span className="flex rounded-lg bg-chrome p-0.5">
         {options.map(([v, text]) => (
-          <button key={v} aria-pressed={v === value} disabled={disabled.includes(v)} onClick={() => onChange(v)} className={`h-6.5 rounded-md px-2.5 disabled:opacity-40 ${v === value ? "bg-raised font-medium text-ink shadow-[0_1px_2px_rgb(0_0_0/.12)]" : "text-ink-2 hover:text-ink"}`}>
+          <button key={v} aria-pressed={v === value} disabled={disabled.includes(v)} onClick={() => onChange(v)} className={`h-6.5 rounded-md px-2.5 touch:h-9 touch:text-[14px] disabled:opacity-40 ${v === value ? "bg-raised font-medium text-ink shadow-[0_1px_2px_rgb(0_0_0/.12)]" : "text-ink-2 hover:text-ink"}`}>
             {text}
           </button>
         ))}

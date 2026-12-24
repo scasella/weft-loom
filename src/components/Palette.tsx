@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { store } from "../state/store";
 import { commands } from "./commands";
 import { keyLabel } from "./format";
+import { isTouch } from "./layout";
 import { nodeName } from "./LoomRail";
 import { Modal } from "./Modal";
 
@@ -33,9 +34,11 @@ export function Palette() {
     setTimeout(x.run, 0);
   };
   return (
-    <Modal label="Command palette" onClose={close} className="mx-auto mt-[12vh] w-[min(520px,calc(100vw-32px))] p-0">
+    <Modal label="Command palette" onClose={close} className="mx-auto mt-[12vh] w-[min(520px,calc(100vw-32px))] p-0 touch:mt-3 touch:max-h-[calc(100dvh-24px)] touch:w-[min(520px,calc(100vw-24px))]">
       <input
-        autoFocus
+        autoCapitalize="off"
+        autoCorrect="off"
+        autoFocus={!isTouch()} // on touch, show the list before the keyboard covers it
         className="w-full border-b border-line bg-transparent px-4 py-3 text-[15px] outline-none placeholder:text-ink-3"
         placeholder="Type a command or a branch name"
         aria-label="Search commands"
@@ -50,17 +53,17 @@ export function Palette() {
           e.preventDefault();
         }}
       />
-      <ul id="palette-list" role="listbox" className="max-h-[52vh] overflow-y-auto p-1.5">
+      <ul id="palette-list" role="listbox" className="max-h-[52vh] overflow-y-auto overscroll-contain p-1.5 touch:max-h-[calc(100dvh-84px)] typing:max-h-[calc(var(--app-height)-76px)] typing:dock:max-h-[calc(var(--app-height)-136px)]">
         {shown.map((x, k) => (
           <li
             key={x.id} id={`cmd-${x.id}`} role="option" aria-selected={k === at}
             ref={(el) => { if (k === at) el?.scrollIntoView({ block: "nearest" }); }}
-            className={`flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-1.5 ${k === at ? "bg-hover" : ""}`}
+            className={`flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-1.5 touch:min-h-11 touch:text-[15px] ${k === at && !isTouch() ? "bg-hover" : ""}`}
             onMouseMove={() => k !== at && setI(k)}
             onClick={() => pick(x)}
           >
             <span className="truncate">{x.label}</span>
-            <span className="kbd ml-auto shrink-0 tabular-nums">{x.hint}</span>
+            <span className="kbd ml-auto touch:hidden shrink-0 tabular-nums">{x.hint}</span>
           </li>
         ))}
         {!shown.length && <li className="px-2.5 py-2 text-ink-3">No command or branch matches.</li>}

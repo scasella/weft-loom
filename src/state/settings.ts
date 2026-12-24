@@ -44,15 +44,19 @@ export const DEFAULT_SETTINGS: Settings = {
 const KEY = "weft.settings";
 const API_KEY = "weft.apiKey";
 
+const TOUCH = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+const wide = () => innerWidth >= 768;
+
 export function loadSettings(): Settings {
-  const d = DEFAULT_SETTINGS;
+  // Touch: tapping inspects until you choose to write, and the smaller model is the safer fit for a phone's memory.
+  const d: Settings = TOUCH ? { ...DEFAULT_SETTINGS, inspectMode: true, browserModel: "smollm2-135m" } : DEFAULT_SETTINGS;
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings>;
     return {
       ...d,
       ...s,
       // On a narrow window the rail covers the text, so it starts closed there.
-      railOpen: innerWidth >= 768 && (s.railOpen ?? true),
+      railOpen: wide() && (s.railOpen ?? true),
       browserModel: s.browserModel && s.browserModel in BROWSER_MODELS ? s.browserModel : d.browserModel,
       lens: s.lens && s.lens !== "clean" ? s.lens : d.lens,
       thresholds: { ...d.thresholds, ...s.thresholds },
@@ -61,15 +65,20 @@ export function loadSettings(): Settings {
       server: { ...d.server, ...s.server, ...(HAS_RELAY ? {} : { relay: false }), apiKey: sessionStorage.getItem(API_KEY) ?? undefined },
     };
   } catch {
-    return { ...d, railOpen: innerWidth >= 768 };
+    return { ...d, railOpen: wide() };
   }
+}
+
+/** The rail is always shut on a narrow screen, so that says nothing about what the visitor wants on a wide one. */
+function railWhenWide(): boolean {
+  return (JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings>).railOpen ?? true;
 }
 
 /** The API key goes to sessionStorage only: it is gone when the tab closes and is never exported. */
 export function saveSettings(s: Settings): void {
   try {
     const { apiKey, ...server } = s.server;
-    localStorage.setItem(KEY, JSON.stringify({ ...s, server }));
+    localStorage.setItem(KEY, JSON.stringify({ ...s, server, railOpen: wide() ? s.railOpen : railWhenWide() }));
     localStorage.setItem("weft.theme", s.theme);
     if (apiKey) sessionStorage.setItem(API_KEY, apiKey);
     else sessionStorage.removeItem(API_KEY);

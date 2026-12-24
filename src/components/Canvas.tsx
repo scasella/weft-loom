@@ -11,6 +11,7 @@ import { commandKeys, compareSiblings } from "./commands";
 import { keyLabel } from "./format";
 import { Icon } from "./Icon";
 import { Inspector } from "./Inspector";
+import { isTouch, useLayout } from "./layout";
 
 const HOVER_MS = 40;
 /** Time on a new token before an open peek moves to it, so the pointer can cross text to reach the popover */
@@ -56,6 +57,51 @@ function bindSurface(surface: EditorSurfaceAdapter): () => void {
   return store.subscribe(sync);
 }
 
+/** When the width changes, as it does on folding, the text rewraps. Keep the line being read where it was. */
+function keepPlace(surface: EditorSurfaceAdapter, host: HTMLElement): (() => void) | undefined {
+  const box = host.querySelector<HTMLElement>(".cm-scroller, .weft-surface");
+  if (!box) return;
+  let place: { offset: number; y: number } | null = null;
+  let width = host.clientWidth;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const note = () => {
+    timer = null;
+    place = null;
+    if (box.scrollTop < 40 || host.clientWidth !== width) return;
+    const r = host.getBoundingClientRect();
+    for (let y = r.top + 8; y < r.top + 140 && !place; y += 12) {
+      for (let x = r.left + 28; x < r.left + 180 && !place; x += 24) {
+        const offset = surface.getOffsetFromPoint(x, y);
+        const at = offset === null ? null : surface.getRectForRange(offset, offset + 1);
+        if (at) place = { offset: offset!, y: at.top - r.top };
+      }
+    }
+  };
+  const scroll = () => void (timer ??= setTimeout(note, 120));
+  const ro = new ResizeObserver(() => {
+    if (host.clientWidth === width) return;
+    width = host.clientWidth;
+    const keep = place;
+    if (!keep) return;
+    requestAnimationFrame(() => {
+      if (!box.isConnected) return;
+      surface.revealOffset(keep.offset);
+      requestAnimationFrame(() => {
+        if (!box.isConnected) return;
+        const r = surface.getRectForRange(keep.offset, keep.offset + 1);
+        if (r) box.scrollTop += r.top - host.getBoundingClientRect().top - keep.y;
+      });
+    });
+  });
+  ro.observe(host);
+  box.addEventListener("scroll", scroll, { passive: true });
+  return () => {
+    if (timer) clearTimeout(timer);
+    ro.disconnect();
+    box.removeEventListener("scroll", scroll);
+  };
+}
+
 function isVisible(surface: EditorSurfaceAdapter, offset: number): boolean {
   if (offset === 0) return true;
   const r = surface.getRectForRange(offset - 1, offset);
@@ -96,6 +142,10 @@ export function Canvas({ onEngine }: { onEngine: (e: EngineName) => void }) {
   }, [engine, ready, onEngine]);
 
   useEffect(() => surface?.setSpellcheck(spellcheck), [surface, spellcheck]);
+  const touch = useLayout() !== "float";
+  // Tapping to inspect should not raise the keyboard over half the screen.
+  useEffect(() => surface?.setKeyboard(!(touch && inspectMode)), [surface, touch, inspectMode]);
+  useEffect(() => (surface && host.current ? keepPlace(surface, host.current) : undefined), [surface]);
 
   // Option-hover peeks; a click in inspect mode, or an Option-click, pins.
   useEffect(() => {
@@ -164,10 +214,11 @@ export function Canvas({ onEngine }: { onEngine: (e: EngineName) => void }) {
 
 function EmptyHint() {
   const empty = useStore((s) => s.ready && activeNode(s.loom).text === "");
+  const touch = useLayout() !== "float";
   if (!empty) return null;
   return (
-    <p className="pointer-events-none absolute inset-x-0 top-14 mx-auto w-[74ch] max-w-full px-6 text-ink-3" style={{ font: "var(--text-size)/1.75 var(--text-font)" }}>
-      Write an opening, then press {keyLabel(commandKeys("generate"))} to continue it.
+    <p className="pointer-events-none absolute inset-x-0 top-14 mx-auto w-[74ch] max-w-full px-6 text-ink-3 touch:top-5 touch:px-5" style={{ font: "var(--text-size)/1.75 var(--text-font)" }}>
+      {touch ? "Tap Write and type an opening. Then tap Continue." : `Write an opening, then press ${keyLabel(commandKeys("generate"))} to continue it.`}
     </p>
   );
 }
@@ -175,21 +226,23 @@ function EmptyHint() {
 function SiblingPill() {
   const loom = useStore((s) => s.loom);
   const caret = useStore((s) => s.caret);
-  const paused = useStore((s) => s.inspector?.mode === "paused");
+  const layout = useLayout();
+  // A sheet would cover it, and a pause puts the popover there.
+  const hidden = useStore((s) => s.inspector !== null && (s.inspector.mode === "paused" || layout === "sheet"));
   void loom;
   void caret;
   const g = store.siblings();
-  if (!g || paused) return null;
+  if (!g || hidden) return null;
   const step = (d: 1 | -1) => () => {
     store.cycleSibling(d);
-    store.surface?.focus();
+    if (!isTouch()) store.surface?.focus();
   };
   return (
-    <div className="pop absolute bottom-5 left-1/2 flex -translate-x-1/2 items-center rounded-full! p-0.5" data-testid="sibling-pill">
+    <div className="pop absolute bottom-5 touch:bottom-3 typing:hidden left-1/2 flex -translate-x-1/2 items-center rounded-full! p-0.5" data-testid="sibling-pill">
       <button className="btn rounded-full px-1.5" onClick={step(-1)} aria-label="Previous sibling branch" title={keyLabel(commandKeys("prev"))}>
         <Icon name="left" />
       </button>
-      <span className="px-1 text-ink-2 tabular-nums" aria-live="polite">
+      <span className="px-1 whitespace-nowrap text-ink-2 tabular-nums" aria-live="polite">
         Branch {g.index + 1} / {g.memberIds.length}
       </span>
       <button className="btn rounded-full px-1.5" onClick={step(1)} aria-label="Next sibling branch" title={keyLabel(commandKeys("next"))}>

@@ -103,6 +103,17 @@ are kept, and text after it is marked unscored until you rescore.
 Work is saved in this browser (IndexedDB). The command menu exports `.loom.json`, clean text, or a
 standalone HTML viewer.
 
+## Phones and folding phones
+
+On a touch screen, tapping a word inspects it. Choose **Write** to type instead.
+
+- **Narrow or upright:** the inspector rises from the bottom, and the rail slides over the text.
+- **Wide, such as an open iPhone Duo:** the text takes the left half and the rail or inspector the right half, so they meet at the hinge.
+
+Folding or unfolding keeps the line you were reading in view. Safari does not tell pages about the hinge, so Weft goes by screen size and touch alone, and half-open looks the same as flat.
+
+On touch screens the in-tab model defaults to the smaller SmolLM2-135M, to go easier on a phone's memory.
+
 ## Two text engines
 
 **OpaqueRange** is the primary engine. `textarea.createValueRange(start, end)` returns a range over the

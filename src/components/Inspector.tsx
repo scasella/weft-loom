@@ -7,6 +7,7 @@ import { useStore } from "../state/useStore";
 import { commandKeys } from "./commands";
 import { keyLabel, percent, signed, visibleToken } from "./format";
 import { Icon } from "./Icon";
+import { isTouch, useLayout } from "./layout";
 
 const WIDTH = 324;
 const SOURCE = { model: "Model", "human-rescored": "Human", "human-spliced": "Spliced" } as const;
@@ -22,11 +23,29 @@ export function Inspector({ surface }: { surface: EditorSurfaceAdapter }) {
 function Popover({ surface, nodeId, span, mode, textLength }: { surface: EditorSurfaceAdapter; nodeId: string; span: TokenSpan; mode: "peek" | "pinned" | "paused"; textLength: number }) {
   const box = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLOListElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; width?: number; height?: number; maxHeight?: number } | null>(null);
+  const layout = useLayout();
   const [pick, setPick] = useState(0);
   const pinned = mode !== "peek";
 
   useLayoutEffect(() => {
+    if (layout !== "float") {
+      const el = box.current!;
+      const place = () => {
+        const all = document.querySelector("[data-panes]")!.getBoundingClientRect();
+        if (layout === "dock") return setPos({ left: all.left + all.width / 2, top: all.top, width: all.width / 2, height: all.height });
+        const maxHeight = Math.round(all.height * 0.74);
+        const height = Math.min(maxHeight, el.scrollHeight + (list.current ? list.current.scrollHeight - list.current.clientHeight : 0) + 2);
+        setPos({ left: all.left, top: all.bottom - height, width: all.width, height });
+        return height;
+      };
+      const height = place();
+      // Keep the token in the strip of text the sheet leaves visible.
+      surface.revealOffset(span.end, height ? height - 40 : undefined);
+      const again = () => void place();
+      window.addEventListener("resize", again);
+      return () => window.removeEventListener("resize", again);
+    }
     const place = () => {
       const r = surface.getRectForRange(span.start, span.end);
       const el = box.current;
@@ -48,7 +67,7 @@ function Popover({ surface, nodeId, span, mode, textLength }: { surface: EditorS
       window.removeEventListener("resize", place);
       document.removeEventListener("scroll", place, true);
     };
-  }, [surface, span.start, span.end, span.topK.length, pinned, mode]);
+  }, [surface, span.start, span.end, span.topK.length, pinned, mode, layout]);
 
   const chosenAt = span.topK.findIndex((c) => (c.tokenId !== undefined && span.tokenId !== undefined ? c.tokenId === span.tokenId : c.token === span.text));
   useEffect(() => {
@@ -60,7 +79,7 @@ function Popover({ surface, nodeId, span, mode, textLength }: { surface: EditorS
 
   const close = () => {
     store.closeInspector();
-    surface.focus();
+    if (!isTouch()) surface.focus();
   };
   const choose = (i: number) => {
     const c = span.topK[i];
@@ -100,8 +119,8 @@ function Popover({ surface, nodeId, span, mode, textLength }: { surface: EditorS
       tabIndex={-1}
       onKeyDown={onKeyDown}
       onMouseEnter={() => mode === "peek" && store.inspect(span.index, "peek")}
-      className="pop fixed z-30 flex flex-col outline-none"
-      style={{ width: WIDTH, left: pos?.left ?? 0, top: pos?.top ?? 0, maxHeight: pos?.maxHeight, opacity: pos ? 1 : 0 }}
+      className={`${layout === "float" ? "pop" : layout === "dock" ? "border-l border-line bg-raised" : "rounded-t-2xl border-t border-line bg-raised shadow-pop"} fixed z-30 flex flex-col outline-none`}
+      style={{ width: pos?.width ?? WIDTH, height: pos?.height, left: pos?.left ?? 0, top: pos?.top ?? 0, maxHeight: pos?.maxHeight, opacity: pos ? 1 : 0 }}
     >
       {mode === "paused" && (
         <div className="flex items-center gap-2 rounded-t-lg border-b border-line bg-accent-wash px-3 py-1.5 text-accent">
@@ -129,7 +148,7 @@ function Popover({ surface, nodeId, span, mode, textLength }: { surface: EditorS
           />
           <Stat label="Top-2 margin" value={percent(span.top1Top2Margin)} sub={exact ? "tail ~0%" : `tail ${percent(span.residual)}`} />
         </dl>
-        <p className="mt-1.5 text-[11.5px] text-ink-3 tabular-nums">
+        <p className="mt-1.5 text-[11.5px] touch:max-md:hidden text-ink-3 tabular-nums">
           {SOURCE[span.source]} token, chars {span.start}
           {"\u2013"}
           {span.end}, {new TextEncoder().encode(span.text).length} bytes{span.tokenId !== undefined && `, id ${span.tokenId}`}
@@ -137,7 +156,7 @@ function Popover({ surface, nodeId, span, mode, textLength }: { surface: EditorS
       </div>
 
       {span.topK.length > 0 ? (
-        <ol ref={list} className="min-h-0 overflow-y-auto border-t border-line py-1" aria-label="Alternatives">
+        <ol ref={list} className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-line py-1" aria-label="Alternatives">
           {span.topK.map((c, i) => (
             <li key={`${c.tokenId ?? ""}:${c.token}:${i}`}>
               <button
@@ -147,15 +166,15 @@ function Popover({ surface, nodeId, span, mode, textLength }: { surface: EditorS
                 tabIndex={-1}
                 aria-current={i === chosenAt || undefined}
                 data-alt={i === chosenAt ? "chosen" : "other"}
-                className={`relative flex h-[26px] w-full items-center gap-2 px-3 text-left tabular-nums ${i === pick && pinned ? "bg-hover" : "hover:bg-hover"}`}
+                className={`relative flex h-[26px] w-full touch:h-10 items-center gap-2 px-3 text-left tabular-nums ${i === pick && pinned ? "bg-hover" : "hover:bg-hover"}`}
               >
                 <span className="w-3 shrink-0 text-right text-[11px] text-ink-3">{i < 9 ? i + 1 : ""}</span>
-                <span className={`min-w-0 flex-1 truncate font-mono text-[12.5px] ${i === chosenAt ? "font-semibold text-accent" : ""}`}>{c.token ? visibleToken(c.token) : <span className="font-sans text-ink-3">end of text</span>}</span>
-                <span className="h-[5px] w-[64px] shrink-0 overflow-hidden rounded-full bg-hover" aria-hidden="true">
+                <span className={`min-w-0 flex-1 truncate font-mono text-[12.5px] touch:text-[15px] ${i === chosenAt ? "font-semibold text-accent" : ""}`}>{c.token ? visibleToken(c.token) : <span className="font-sans text-ink-3">end of text</span>}</span>
+                <span className="h-[5px] w-[64px] dock:w-[130px] shrink-0 overflow-hidden rounded-full bg-hover" aria-hidden="true">
                   <span className="block h-full rounded-full" style={{ width: `${Math.max(2, (c.prob / maxP) * 100)}%`, background: i === chosenAt ? "var(--accent)" : "var(--ink-3)" }} />
                 </span>
-                <span className="w-[46px] shrink-0 text-right text-[12px]">{percent(c.prob)}</span>
-                <span className="w-[38px] shrink-0 text-right text-[11.5px] text-ink-3" title="Logprob difference from the chosen token">
+                <span className="w-[46px] shrink-0 text-right text-[12px] touch:w-[52px] touch:text-[14px]">{percent(c.prob)}</span>
+                <span className="w-[38px] shrink-0 text-right text-[11.5px] touch:w-[44px] touch:text-[13px] text-ink-3" title="Logprob difference from the chosen token">
                   {i === chosenAt ? <Icon name="check" size={12} /> : signed(c.logprob - span.chosenLogprob)}
                 </span>
               </button>
@@ -177,7 +196,14 @@ function Popover({ surface, nodeId, span, mode, textLength }: { surface: EditorS
           <Icon name="fork" size={13} />
           Fork top 3
         </button>
-        <button className="btn ml-auto px-1.5" onClick={close} aria-label="Close inspector" title="Esc">
+        {layout !== "float" && (
+          <span className="ml-auto flex">
+            {([[-1, "left", "Previous token"], [1, "right", "Next token"]] as const).map(([d, icon, label]) => (
+              <button key={d} className="btn" disabled={!store.active.spans[span.index + d]} onClick={() => store.inspect(span.index + d, "pinned")} aria-label={label}><Icon name={icon} /></button>
+            ))}
+          </span>
+        )}
+        <button className={`btn px-1.5 ${layout === "float" ? "ml-auto" : ""}`} onClick={close} aria-label="Close inspector" title="Esc">
           <Icon name="close" size={13} />
         </button>
       </div>

@@ -127,7 +127,7 @@ let support: Promise<string | null> | null = null;
 /** Why this browser cannot run a model, or null when it can. */
 export function webGpuProblem(): Promise<string | null> {
   return (support ??= (async () => {
-    if (!("gpu" in navigator)) return "This browser has no WebGPU, which the in-browser model needs. Recent Chrome and Edge have it.";
+    if (!("gpu" in navigator)) return "This browser has no WebGPU, which the in-browser model needs. Recent versions of Chrome, Edge and Safari have it.";
     const adapter = await (navigator.gpu as { requestAdapter(): Promise<{ features: Set<string> } | null> }).requestAdapter().catch(() => null);
     if (!adapter) return "WebGPU is present, but no graphics device is available to it.";
     return adapter.features.has("shader-f16") ? null : "This graphics device cannot do 16-bit WebGPU arithmetic, which the in-browser model needs.";
