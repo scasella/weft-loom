@@ -1,3 +1,4 @@
+import { SUN, type Sun } from "./lamp";
 import { noise } from "./plaster";
 import { SIDES, type Side } from "./tiles";
 
@@ -58,9 +59,6 @@ export const PALETTES: Record<"light" | "dark", Palette> = {
   },
 };
 
-/** Direction to the sun across the page (left and up), and how fast its light drops. The same sun lights the CSS controls. */
-const SUN = [-0.719, -0.695] as const;
-const DROP = 0.6;
 /** Heights are stored in the colour map as a share of this */
 const FULL = 48;
 const STRIDE = 12;
@@ -237,6 +235,8 @@ export class ReliefRenderer {
 
   private ring: { foot: WebGLVertexArrayObject; count: number } | null = null;
   private words: WebGLTexture | null = null;
+  /** What the maps hold at the moment, so that the light can change without making them again */
+  private made: { palette: Palette; sunk: number; up: number; top: number; eye?: Eye } | null = null;
 
   /**
    * One of these draws the page from above, behind the real text. A second one, `solid`, draws it from the side.
@@ -390,9 +390,10 @@ export class ReliefRenderer {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, colour, 0);
     gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
     this.maps = { frame, height, colour, w, h };
+    this.made = null;
   }
 
-  draw(shapes: Shape[], palette: Palette, radius: number, eye?: Eye) {
+  draw(shapes: Shape[], palette: Palette, radius: number, sun: Sun = SUN, eye?: Eye) {
     const { gl, maps, w, h } = this;
     if (!maps || gl.isContextLost()) return;
     // Sunken shapes first: they replace the page, and raised ones then stand over them.
@@ -417,19 +418,11 @@ export class ReliefRenderer {
     gl.uniform1f(this.at(this.programs.height, "flip"), 1); // the maps read from top to bottom, the screen from bottom to top
     gl.bindVertexArray(this.tiles);
     gl.disable(gl.DEPTH_TEST);
-    const instances = (from: number, n: number, what: "flat" | "sides" | "top" = "flat") => {
-      if (!n) return;
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
-      for (let i = 0; i < 3; i++) gl.vertexAttribPointer(i + 1, 4, gl.FLOAT, false, STRIDE * 4, from * STRIDE * 4 + i * 16);
-      if (what === "flat") gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
-      else if (what === "sides") gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, this.ring!.count, n);
-      else gl.drawElementsInstanced(gl.TRIANGLE_FAN, this.ring!.count / 2, gl.UNSIGNED_SHORT, 0, n);
-    };
     gl.disable(gl.BLEND);
-    instances(0, sunk);
+    this.instances(0, sunk);
     gl.enable(gl.BLEND);
     gl.blendEquation(gl.MAX);
-    instances(sunk, order.length - sunk);
+    this.instances(sunk, order.length - sunk);
     gl.blendEquation(gl.FUNC_ADD);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, maps.colour);
@@ -437,13 +430,36 @@ export class ReliefRenderer {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, maps.height);
     gl.generateMipmap(gl.TEXTURE_2D);
+    this.made = { palette, sunk, up: order.length - sunk, top, eye };
+    this.relight(sun);
+  }
+
+  private instances(from: number, n: number, what: "flat" | "sides" | "top" = "flat") {
+    const { gl } = this;
+    if (!n) return;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+    for (let i = 0; i < 3; i++) gl.vertexAttribPointer(i + 1, 4, gl.FLOAT, false, STRIDE * 4, from * STRIDE * 4 + i * 16);
+    if (what === "flat") gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n);
+    else if (what === "sides") gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, this.ring!.count, n);
+    else gl.drawElementsInstanced(gl.TRIANGLE_FAN, this.ring!.count / 2, gl.UNSIGNED_SHORT, 0, n);
+  }
+
+  /** The same tiles in another light */
+  relight(sun: Sun) {
+    const { gl, maps, made, w, h } = this;
+    if (!maps || !made || gl.isContextLost()) return;
+    const { palette, sunk, up, top, eye } = made;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, maps.height);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, maps.colour);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D, this.grain);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    if (!order.length && !eye) return;
+    if (!sunk && !up && !eye) return;
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, this.words ?? this.grain);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -451,11 +467,11 @@ export class ReliefRenderer {
       gl.useProgram(p);
       gl.uniform2f(this.at(p, "size"), w, h);
       gl.uniform1f(this.at(p, "flip"), -1);
-      gl.uniform2f(this.at(p, "sun"), SUN[0], SUN[1]);
+      gl.uniform2f(this.at(p, "sun"), sun.x, sun.y);
       gl.uniform1i(this.at(p, "heights"), 0);
       gl.uniform1i(this.at(p, "colours"), 1);
       gl.uniform1i(this.at(p, "grain"), 2);
-      gl.uniform1f(this.at(p, "drop"), DROP);
+      gl.uniform1f(this.at(p, "drop"), sun.drop);
       gl.uniform1f(this.at(p, "top"), top);
       gl.uniform1f(this.at(p, "scale"), this.scale);
       gl.uniform1f(this.at(p, "glow"), palette.glow);
@@ -477,18 +493,17 @@ export class ReliefRenderer {
     gl.useProgram(this.programs.page);
     gl.bindVertexArray(this.quad);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    const up = order.length - sunk;
     if (eye && this.ring) {
       gl.enable(gl.DEPTH_TEST);
       gl.bindVertexArray(this.ring.foot);
       gl.useProgram(this.programs.side!);
-      instances(sunk, up, "sides");
+      this.instances(sunk, up, "sides");
       gl.useProgram(this.programs.top);
-      instances(sunk, up, "top");
+      this.instances(sunk, up, "top");
     } else {
       gl.useProgram(this.programs.top);
       gl.bindVertexArray(this.tiles);
-      instances(sunk, up);
+      this.instances(sunk, up);
     }
     gl.bindVertexArray(null);
   }

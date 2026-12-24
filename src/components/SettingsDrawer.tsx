@@ -6,6 +6,7 @@ import { BROWSER_MODELS, type BrowserModelId } from "../providers/browser/models
 import { browserEngine, webGpuProblem } from "../providers/browser/provider";
 import { PRESETS, type ServerConfig, type ServerKind } from "../providers/openai";
 import type { CheckResult } from "../providers/types";
+import { motion } from "../relief/motion";
 import { HAS_RELAY, makeProvider, type Settings } from "../state/settings";
 import { store } from "../state/store";
 import { useStore } from "../state/useStore";
@@ -58,10 +59,46 @@ export function SettingsDrawer({ engine }: { engine: EngineName | null }) {
           <Choice label="Theme" value={s.theme} options={[["system", "System"], ["light", "Light"], ["dark", "Dark"]]} onChange={(theme) => set({ theme })} />
           <Choice label="Text" value={s.font} options={[["sans", "Sans"], ["mono", "Mono"]]} onChange={(font) => set({ font })} />
           <Choice label="Spelling" value={s.spellcheck ? "on" : "off"} options={[["off", "Off"], ["on", "On"]]} onChange={(v) => set({ spellcheck: v === "on" })} />
+          <MovingLight wanted={s.movingLight} onChange={(movingLight) => set({ movingLight })} />
         </Section>
         <EngineSection engine={engine} pref={s.engine} />
       </div>
     </Modal>
+  );
+}
+
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const onCalm = (f: () => void) => {
+  calm.addEventListener("change", f);
+  return () => calm.removeEventListener("change", f);
+};
+
+/** A prototype. It says On only while the light can really move, and otherwise why it cannot. */
+function MovingLight({ wanted, onChange }: { wanted: boolean; onChange: (on: boolean) => void }) {
+  const { state, last } = useSyncExternalStore(motion.subscribe, motion.get);
+  const reduced = useSyncExternalStore(onCalm, () => calm.matches);
+  const pick = (v: "on" | "off") => {
+    if (v === "on") void motion.ask(); // first, while this still counts as a tap
+    onChange(v === "on");
+  };
+  const note = reduced
+    ? "Off, because your device is set to reduce motion."
+    : !wanted
+      ? "A prototype: the light on the tiles moves a little as you turn the phone. The words stay still."
+      : state === "refused"
+        ? "Your browser did not allow it. Safari asks again after you close it completely and reopen it."
+        : state === "silent"
+          ? "This device does not report how it is held."
+          : state === "ask"
+            ? "Your browser wants to be asked again. Choose On to allow it."
+            : last
+              ? `Last time it moved: ${Math.round(last.fps)} pictures a second, the longest wait ${Math.round(last.worst)} ms.`
+              : "Turn the phone a little, and watch the shadows.";
+  return (
+    <>
+      <Choice label="Moving light" value={wanted && state === "on" && !reduced ? "on" : "off"} options={[["off", "Off"], ["on", "On"]]} disabled={reduced ? ["on"] : []} onChange={pick} />
+      <p className="text-ink-2" role="status">{note}</p>
+    </>
   );
 }
 

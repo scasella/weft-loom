@@ -12,6 +12,8 @@ export interface Settings {
   font: "sans" | "mono";
   engine: "auto" | EngineName;
   spellcheck: boolean;
+  /** Prototype: the light on the tiles moves as the phone turns */
+  movingLight: boolean;
   railOpen: boolean;
   inspectMode: boolean;
   thresholds: Thresholds;
@@ -31,6 +33,7 @@ export const DEFAULT_SETTINGS: Settings = {
   font: "sans",
   engine: "auto",
   spellcheck: false,
+  movingLight: false,
   railOpen: true,
   inspectMode: false,
   thresholds: DEFAULT_THRESHOLDS,

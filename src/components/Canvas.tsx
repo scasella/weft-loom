@@ -5,6 +5,7 @@ import { activeNode } from "../loom/dag";
 import { allLayers, type Thresholds } from "../loom/lenses";
 import { findSpanIndex } from "../loom/spans";
 import type { LoomNode } from "../loom/types";
+import { motion } from "../relief/motion";
 import { ReliefLayer } from "../relief/ReliefLayer";
 import { store } from "../state/store";
 import { useStore } from "../state/useStore";
@@ -67,6 +68,7 @@ function raiseWords(surface: EditorSurfaceAdapter, host: HTMLElement): () => voi
     const { ready, loom, settings, inspector, tilted } = store.get();
     if (!ready || !layer) return;
     layer.tilt(tilted);
+    layer.follows(settings.movingLight);
     const node = activeNode(loom);
     layer.show({ node, lens: settings.lens, thresholds: settings.thresholds, active: inspector?.nodeId === node.id ? inspector.spanIndex : -1 });
   };
@@ -89,6 +91,8 @@ function raiseWords(surface: EditorSurfaceAdapter, host: HTMLElement): () => voi
     }
   };
   raise();
+  // Still allowed from before? Asking again needs a tap, and that is up to the setting.
+  if (store.get().settings.movingLight) void motion.ask();
   const off = store.subscribe(sync);
   document.addEventListener("visibilitychange", raise);
   return () => {

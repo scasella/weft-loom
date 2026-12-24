@@ -672,6 +672,155 @@ const scenarios = {
     }
   },
 
+  async "moving light: off by default, moves only the light, and rests when the phone does"() {
+    const init = () => {
+      delete HTMLTextAreaElement.prototype.createValueRange;
+      window.__draws = 0;
+      window.__ears = 0;
+      const { drawArrays } = WebGL2RenderingContext.prototype;
+      WebGL2RenderingContext.prototype.drawArrays = function (...a) { window.__draws++; return drawArrays.apply(this, a); };
+      const add = window.addEventListener, remove = window.removeEventListener;
+      window.addEventListener = function (type, ...a) { if (type === "deviceorientation") window.__ears++; return add.call(this, type, ...a); };
+      window.removeEventListener = function (type, ...a) { if (type === "deviceorientation") window.__ears--; return remove.call(this, type, ...a); };
+      /** Turns the phone, one reading every 16 ms */
+      window.__turn = async (ms, pose) => {
+        const from = performance.now();
+        for (let t = 0; t < ms; t = performance.now() - from) {
+          const [beta, gamma] = pose(t);
+          window.dispatchEvent(new DeviceOrientationEvent("deviceorientation", { alpha: 0, beta, gamma }));
+          await new Promise((r) => setTimeout(r, 16));
+        }
+      };
+    };
+    const p = await open({ init, context: { viewport: { width: 951, height: 585 }, hasTouch: true, isMobile: true } });
+    await p.waitForTimeout(700);
+    const ears = () => p.evaluate(() => window.__ears);
+    const draws = (ms, how) => p.evaluate(async ([ms, how]) => {
+      const n = window.__draws;
+      await window.__turn(ms, new Function("t", `return ${how}`));
+      return window.__draws - n;
+    }, [ms, how]);
+    const clip = await p.evaluate(() => { const b = document.querySelector("[data-canvas]").getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; });
+    const places = () => p.evaluate(() => JSON.stringify([
+      window.weft.active.spans.slice(0, 60).map((s) => window.weft.surface.getRectForRange(s.start, s.end)?.toJSON()),
+      document.querySelector(".cm-scroller").scrollTop, document.querySelector(".weft-relief canvas").style.transform]));
+    /** Which pixels are solid ink, and how many of the others differ */
+    const compare = (a, b) => p.evaluate(async (pictures) => {
+      const [x, y] = await Promise.all(pictures.map(async (b64) => {
+        const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+        const c = new OffscreenCanvas(bmp.width, bmp.height).getContext("2d");
+        c.drawImage(bmp, 0, 0);
+        return c.getImageData(0, 0, bmp.width, bmp.height).data;
+      }));
+      let ink = 0, moved = 0, other = 0;
+      for (let i = 0; i < x.length; i += 4) {
+        const u = x[i] + x[i + 1] + x[i + 2], v = y[i] + y[i + 1] + y[i + 2];
+        if (u < 150 || v < 150) { ink++; if (Math.abs(u - v) > 60) moved++; }
+        else if (Math.abs(u - v) > 12) other++;
+      }
+      return { ink, moved, other };
+    }, [a.toString("base64"), b.toString("base64")]);
+
+    assert.equal(await p.evaluate(() => window.weft.get().settings.movingLight), false);
+    assert.equal(await ears(), 0, "off: it does not even listen");
+    assert.equal(await draws(400, "[40 + t / 20, 0]"), 0);
+
+    await p.getByLabel("Settings", { exact: true }).click();
+    const keys = p.getByRole("group", { name: "Moving light" });
+    await keys.getByRole("button", { name: "On" }).click();
+    await draws(200, "[40, 0]");
+    assert.equal(await keys.getByRole("button", { name: "On" }).getAttribute("aria-pressed"), "true");
+    await p.getByLabel("Close settings").click();
+    assert.equal(await ears(), 1);
+
+    // The phone turns: the light moves, and nothing else does.
+    await draws(300, "[40, 0]");
+    const home = await still(p, clip);
+    const at = await places();
+    await p.evaluate(() => { window.__changes = 0; new MutationObserver((m) => (window.__changes += m.length)).observe(document.querySelector("[data-canvas]"), { subtree: true, childList: true, characterData: true, attributes: true }); });
+    assert.ok(await draws(700, "[40 + Math.min(18, t / 30), Math.min(12, t / 40)]") > 15, "it redraws while the phone turns");
+    assert.equal(await p.evaluate(() => window.__changes), 0, "the page itself was not touched");
+    const away = await still(p, clip);
+    const d = await compare(home, away);
+    assert.ok(d.ink > 3000 && d.moved === 0, `the words stay perfectly still: ${JSON.stringify(d)}`);
+    assert.ok(d.other > 5000, `the shadows moved: ${JSON.stringify(d)}`);
+    assert.equal(await places(), at);
+    const { page, raised } = await tiles(p);
+    assert.ok(raised.length >= 5 && raised.every((v) => v > page + 12), `every tile is under its word: ${raised} on ${page}`);
+
+    // At rest the sensor goes on talking, with noise, and nothing is drawn.
+    await draws(900, "[58, 12]");
+    assert.equal(await draws(2500, "[58 + 0.3 * Math.sin(t * 0.05), 12 + 0.3 * Math.cos(t * 0.037)]"), 0, "at rest nothing is redrawn");
+
+    // It takes a break while the page is seen from the side.
+    await p.getByTestId("tilt").click();
+    assert.equal(await ears(), 0);
+    await p.getByTestId("tilt").click();
+    await p.waitForFunction(() => !document.querySelector(".weft-side"));
+    assert.equal(await ears(), 1);
+
+    // Reduce Motion, switched on while it runs: the light goes home at once and stays there.
+    await draws(100, "[40, 0]");
+    await draws(600, "[40 + Math.min(18, t / 30), 0]");
+    await p.emulateMedia({ reducedMotion: "reduce" });
+    await p.waitForTimeout(300);
+    assert.equal(await ears(), 0);
+    assert.ok((await compare(home, await still(p, clip))).other < 50, "the light is back where it was");
+    assert.equal(await draws(500, "[40 + t / 20, 0]"), 0);
+    await p.getByLabel("Settings", { exact: true }).click();
+    assert.equal(await keys.getByRole("button", { name: "On" }).isDisabled(), true);
+    assert.equal(await p.getByText("your device is set to reduce motion").count(), 1);
+    return p;
+  },
+
+  async "moving light: asks from a tap, and says so when it may not or cannot"() {
+    // As in Safari: no asking without a tap, and one answer until it is restarted.
+    const safari = (answer) => `delete HTMLTextAreaElement.prototype.createValueRange;
+      window.__asked = 0;
+      let tapped = false;
+      addEventListener("click", () => { tapped = true; setTimeout(() => (tapped = false)); }, true);
+      DeviceOrientationEvent.requestPermission = () => {
+        if (sessionStorage.answer) return Promise.resolve(sessionStorage.answer);
+        if (!tapped) return Promise.reject(new DOMException("needs a tap", "NotAllowedError"));
+        window.__asked++;
+        return Promise.resolve((sessionStorage.answer = "${answer}"));
+      };`;
+    const setting = async (p) => {
+      await p.getByLabel("Settings", { exact: true }).click();
+      const keys = p.getByRole("group", { name: "Moving light" });
+      return { on: keys.getByRole("button", { name: "On" }), says: (text) => p.getByText(text).waitFor() };
+    };
+    const context = { viewport: { width: 951, height: 585 }, hasTouch: true, isMobile: true };
+    const no = await open({ init: safari("denied"), context });
+    const a = await setting(no);
+    await a.on.click();
+    await a.says("did not allow it");
+    assert.equal(await a.on.getAttribute("aria-pressed"), "false", "it does not claim to be on");
+    await no.context().close();
+
+    const p = await open({ init: safari("granted"), context });
+    let b = await setting(p);
+    await b.on.click();
+    assert.equal(await p.evaluate(() => window.__asked), 1, "asked once");
+    await b.says("does not report how it is held"); // this computer has no such sensor
+    assert.equal(await b.on.getAttribute("aria-pressed"), "false");
+    await p.waitForTimeout(400);
+    await p.reload();
+    await p.waitForFunction(() => window.weft?.active);
+    b = await setting(p);
+    await b.says("does not report how it is held"); // still allowed, without a tap
+    assert.equal(await p.evaluate(() => window.__asked), 0);
+    // Safari was restarted: the wish is remembered, the answer is not.
+    await p.evaluate(() => { sessionStorage.removeItem("answer"); });
+    await p.reload();
+    await p.waitForFunction(() => window.weft?.active);
+    b = await setting(p);
+    await b.says("wants to be asked again");
+    await b.on.click();
+    assert.equal(await p.evaluate(() => window.__asked), 1);
+    return p;
+  },
+
   async "relief: tilting the page is only for looking"() {
     const p = await open();
     const before = await state(p);

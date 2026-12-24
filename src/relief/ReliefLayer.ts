@@ -1,6 +1,8 @@
 import type { EditorSurfaceAdapter } from "../engine/types";
 import { type Lens, type Thresholds, unscoredRanges } from "../loom/lenses";
 import type { LoomNode } from "../loom/types";
+import { HOME, Lamp, nearer, sunFrom, upFrom, type Vec } from "./lamp";
+import { motion } from "./motion";
 import { PALETTES, type Palette, ReliefRenderer, type Shape } from "./renderer";
 import { type Box, outlines, rise, type Side } from "./tiles";
 
@@ -23,6 +25,8 @@ const KEY = 0x4000000;
 const MAX_SCALE = 2;
 const RISE_MS = 70;
 const TILT_MS = 560;
+/** The light follows the hand a little late, as if it hung from something. */
+const SWAY_MS = 90;
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 
 /**
@@ -44,6 +48,13 @@ export class ReliefLayer {
   private reach = false;
   /** Where each stretch of text lies, in the whole scrolling content */
   private places = new Map<number, Box[]>();
+  /** Something other than the light changed since the last picture */
+  private changed = true;
+  private light: Vec = HOME;
+  private aim: Vec = HOME;
+  private wanted = false;
+  private deaf: (() => void) | null = null;
+  private sway: { from: number; last: number; n: number; worst: number } | null = null;
   private offs: (() => void)[] = [];
   private follow: () => void;
 
@@ -72,7 +83,13 @@ export class ReliefLayer {
     const mo = new MutationObserver(again);
     mo.observe(document.documentElement, { attributeFilter: ["data-theme", "data-font"] });
     this.renderer.canvas.addEventListener("webglcontextlost", this.lost);
+    still.addEventListener("change", this.tend);
+    document.addEventListener("visibilitychange", this.tend);
     this.offs = [
+      motion.subscribe(this.tend),
+      () => still.removeEventListener("change", this.tend),
+      () => document.removeEventListener("visibilitychange", this.tend),
+      () => this.deaf?.(),
       surface.onLayout(again),
       () => scroller.removeEventListener("scroll", scroll),
       () => ro.disconnect(),
@@ -100,14 +117,50 @@ export class ReliefLayer {
   show(scene: Scene) {
     const was = this.scene;
     this.scene = scene;
+    this.tend();
     if (was?.node.text !== scene.node.text || was.node.spans !== scene.node.spans) this.stale = true;
     this.wake();
   }
+
+  /** Lets the light move with the phone. */
+  follows(on: boolean) {
+    if (on === this.wanted) return;
+    this.wanted = on;
+    this.tend();
+  }
+
+  /** Listens to the phone only while that can be seen, and wanted. */
+  private tend = () => {
+    const { state } = motion.get();
+    const on = this.wanted && (state === "on" || state === "silent") && !still.matches && !this.tilted && this.scene?.lens !== "clean" && document.visibilityState === "visible";
+    if (on === !!this.deaf) return;
+    if (!on) {
+      this.deaf!();
+      this.deaf = null;
+      this.aim = HOME;
+      if (this.light !== HOME) this.wake(false);
+      return;
+    }
+    let lamp = new Lamp();
+    let angle = NaN;
+    this.deaf = motion.listen((beta, gamma) => {
+      const now = screen.orientation?.angle ?? 0;
+      // Turned or unfolded: this is the new way of holding it.
+      if (now !== angle) lamp = new Lamp();
+      angle = now;
+      // Typing knocks the phone about.
+      if (document.documentElement.hasAttribute("data-keyboard")) return;
+      if (!lamp.feel(upFrom(beta, gamma, angle), performance.now())) return;
+      this.aim = lamp.aim;
+      this.wake(false);
+    });
+  };
 
   /** Looks at the page from the side, or from above again. */
   tilt(on: boolean) {
     if (on === this.tilted) return;
     this.tilted = on;
+    this.tend();
     if (on && !this.side) {
       try {
         this.side = new ReliefRenderer(true);
@@ -137,7 +190,8 @@ export class ReliefLayer {
     this.wake();
   }
 
-  private wake() {
+  private wake(changed = true) {
+    if (changed) this.changed = true;
     if (this.frame) return;
     this.then = performance.now();
     this.frame = requestAnimationFrame(this.tick);
@@ -265,8 +319,21 @@ export class ReliefLayer {
     // Lines rise to the right. On a wide, low page the end of the first one would leave the view at the top, tiles and all.
     const top = ((text / 2) * Math.sin(turn) + (h / 2) * Math.cos(turn)) * Math.cos(pitch) + 1.8 * this.em * Math.sin(pitch);
     const over = Math.max(0, top - h / 2 / zoom) / (Math.cos(turn) * Math.cos(pitch));
-    side.draw(shapes, palette, this.em * 0.22, { x: w / 2, y: surface.scroller.scrollTop - this.top + h / 2 - Math.max(18 * t, over), zoom, turn, pitch });
+    side.draw(shapes, palette, this.em * 0.22, sunFrom(this.light), { x: w / 2, y: surface.scroller.scrollTop - this.top + h / 2 - Math.max(18 * t, over), zoom, turn, pitch });
     host.classList.add("tilted");
+  }
+
+  /** Times each stretch of moving light, for the settings to show: only the phone itself can say whether it is smooth. */
+  private time(now: number, swaying: boolean) {
+    const s = this.sway;
+    if (s && swaying && now - s.last < 250) {
+      s.worst = Math.max(s.worst, now - s.last);
+      s.last = now;
+      s.n++;
+    } else if (swaying) this.sway = { from: now, last: now, n: 0, worst: 0 };
+    if (this.light !== this.aim || !this.sway) return;
+    const { from, last, n, worst } = this.sway;
+    if (n > 20) motion.moved({ fps: (n * 1000) / (last - from), worst });
   }
 
   private tick = (now: number) => {
@@ -281,6 +348,14 @@ export class ReliefLayer {
     const elapsed = now - this.then;
     const k = still.matches ? 1 : 1 - Math.exp(-Math.min(64, elapsed) / RISE_MS);
     this.then = now;
+    const swaying = this.light !== this.aim;
+    if (swaying) this.light = still.matches ? this.aim : nearer(this.light, this.aim, 1 - Math.exp(-Math.min(64, elapsed) / SWAY_MS));
+    this.time(now, swaying);
+    if (!this.changed && !this.side) {
+      this.renderer.relight(sunFrom(this.light));
+      if (this.light !== this.aim) this.frame = requestAnimationFrame(this.tick);
+      return;
+    }
     let moving = false;
     const shapes: Shape[] = [];
     const next: typeof this.heights = new Map();
@@ -317,7 +392,8 @@ export class ReliefLayer {
     }
     if (this.side && !this.tilted && this.lift === 0) this.lay();
     if (this.side) this.look(shapes, palette);
-    else this.renderer.draw(shapes, palette, this.em * 0.22);
-    if (moving) this.frame = requestAnimationFrame(this.tick);
+    else this.renderer.draw(shapes, palette, this.em * 0.22, sunFrom(this.light));
+    this.changed = moving;
+    if (moving || this.light !== this.aim) this.frame = requestAnimationFrame(this.tick);
   };
 }
