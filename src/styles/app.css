@@ -1,0 +1,177 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-chrome: var(--chrome);
+  --color-raised: var(--raised);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-line: var(--line);
+  --color-hover: var(--hover);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-wash: var(--accent-wash);
+  --color-danger: var(--danger);
+  --shadow-pop: var(--shadow);
+}
+
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-sans-text: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --font-mono-text: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --text-font: var(--font-sans-text);
+  --text-size: 18px;
+}
+:root[data-font="mono"] {
+  --text-font: var(--font-mono-text);
+  --text-size: 15.5px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+}
+body {
+  font: 13px/1.45 var(--font-ui);
+  color: var(--ink);
+  background: var(--canvas);
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  cursor: pointer;
+}
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+}
+
+/* Both engines get exactly the same text metrics and measure. */
+.weft-surface,
+.weft-surface-cm .cm-content {
+  font-family: var(--text-font);
+  font-size: var(--text-size);
+  line-height: 1.75;
+  letter-spacing: 0;
+  tab-size: 4;
+  color: var(--ink);
+  caret-color: var(--accent);
+  font-variant-ligatures: none;
+  padding: 56px max(24px, calc((100% - 74ch) / 2)) 42vh;
+}
+.weft-surface {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+}
+.weft-surface-cm {
+  position: absolute !important;
+  inset: 0;
+  outline: none !important;
+}
+.weft-surface-cm .cm-scroller {
+  font: inherit;
+  line-height: inherit;
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+}
+.weft-surface-cm .cm-content {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.weft-surface-cm .cm-line {
+  padding: 0;
+}
+.weft-surface::selection,
+.weft-surface-cm ::selection {
+  background: color-mix(in oklab, var(--accent) 28%, transparent);
+}
+.inspecting .weft-surface,
+.inspecting .weft-surface-cm .cm-content {
+  cursor: help;
+}
+
+input[type="range"] {
+  appearance: none;
+  height: 16px;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent) var(--fill, 50%), var(--line) var(--fill, 50%));
+}
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--raised);
+  border: 1.5px solid var(--accent);
+}
+input[type="range"]::-moz-range-track {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--line);
+}
+input[type="range"]::-moz-range-progress {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--raised);
+  border: 1.5px solid var(--accent);
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] whitespace-nowrap text-ink-2 hover:bg-hover hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent;
+  }
+  .btn[aria-pressed="true"] {
+    @apply bg-accent-wash text-accent;
+  }
+  .field {
+    @apply h-8 w-full rounded-md border border-line bg-canvas px-2 text-[13px] text-ink placeholder:text-ink-3;
+  }
+  .kbd {
+    @apply font-[inherit] text-[11.5px] text-ink-3;
+  }
+  .pop {
+    @apply rounded-lg border border-line bg-raised shadow-pop;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .streaming-dot {
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.3;
+  }
+}

@@ -1,0 +1,470 @@
+// End-to-end checks in a real Chrome: npm run test:browser
+// Functional scenarios run in parallel, each in its own profile. The performance
+// scenario runs alone afterwards, so nothing competes with it.
+//   node e2e/run.mjs [filter]     run matching scenarios
+//   WEFT_URL=https://...          test a built or published copy instead of the source
+//   WEFT_CHROME=/path/to/chrome   use a specific browser
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { createServer } from "vite";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const out = path.join(root, "e2e/artifacts");
+fs.mkdirSync(out, { recursive: true });
+
+const server = process.env.WEFT_URL ? null : await createServer({ root, logLevel: "error", server: { port: 5199, strictPort: false } });
+await server?.listen();
+const URL_ = process.env.WEFT_URL ?? server.resolvedUrls.local[0];
+const browser = await chromium.launch(process.env.WEFT_CHROME ? { executablePath: process.env.WEFT_CHROME } : { channel: "chrome" });
+
+const mod = process.platform === "darwin" ? "Meta" : "Control";
+
+async function open(opts = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, acceptDownloads: true, ...opts.context });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(8000);
+  page.errors = [];
+  page.on("console", (m) => m.type() === "error" && page.errors.push(m.text()));
+  page.on("pageerror", (e) => page.errors.push(String(e)));
+  if (opts.init) await page.addInitScript(opts.init);
+  await page.goto(opts.url ?? URL_);
+  await page.waitForSelector(opts.wait ?? ".weft-surface, .weft-surface-cm");
+  // Short continuations: the scenarios check behaviour, not length.
+  if (!opts.url) await page.evaluate(() => window.weft.settings({ sampling: { ...window.weft.get().settings.sampling, maxTokens: 40 } }));
+  return page;
+}
+const state = (p) =>
+  p.evaluate(() => {
+    const s = window.weft.get();
+    const n = s.loom.nodes[s.loom.activeId];
+    return { active: n.id, text: n.text, spans: n.spans.length, until: n.scoredUntilOffset, dirty: !!n.meta.dirty, nodes: Object.keys(s.loom.nodes).length, root: s.loom.rootId, streaming: s.streaming.size, inspector: s.inspector, caret: s.caret };
+  });
+const surfaceText = (p) => p.evaluate(() => window.weft.surface.getValue());
+const layers = (p) => p.evaluate(() => Object.fromEntries([...CSS.highlights].map(([k, h]) => [k, [...h].map((r) => [r.startOffset, r.endOffset]).sort((a, b) => a[0] - b[0])])));
+const idle = (p) => p.waitForFunction(() => window.weft.get().streaming.size === 0, null, { timeout: 20000 });
+const token = (p, text) => p.evaluate((t) => window.weft.active.spans.find((s) => s.text === t), text);
+const rectOf = (p, s) => p.evaluate(({ start, end }) => window.weft.surface.getRectForRange(start, end).toJSON(), s);
+
+/** Coloured pixels in the text column: proof that something was actually painted. */
+async function colour(p) {
+  await p.waitForTimeout(120);
+  const png = await p.screenshot({ clip: { x: 100, y: 120, width: 800, height: 420 } });
+  return p.evaluate(async (b64) => {
+    const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+    const c = new OffscreenCanvas(bmp.width, bmp.height).getContext("2d");
+    c.drawImage(bmp, 0, 0);
+    const d = c.getImageData(0, 0, bmp.width, bmp.height).data;
+    let warm = 0, cool = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i] - d[i + 2] > 14) warm++;
+      else if (d[i + 2] - d[i] > 14) cool++;
+    }
+    return { warm, cool };
+  }, png.toString("base64"));
+}
+
+/** The centre of every visible token must map back to that token. */
+const roundTrip = (p) =>
+  p.evaluate(() => {
+    const { surface, active } = window.weft;
+    const box = document.querySelector("[data-canvas]").getBoundingClientRect();
+    let checked = 0;
+    const wrong = [];
+    for (const s of active.spans) {
+      if (!s.text.trim()) continue;
+      const r = surface.getRectForRange(s.start, s.end);
+      if (!r || r.top < box.top || r.bottom > box.bottom - 80) continue;
+      const at = surface.getOffsetFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      checked++;
+      if (at === null || at < s.start || at >= s.end) wrong.push([s.text, s.start, at]);
+    }
+    return { checked, wrong };
+  });
+
+const noOpaqueRange = () => delete HTMLTextAreaElement.prototype.createValueRange;
+
+const scenarios = {
+  async "loads the demo with no errors and a pristine textarea"() {
+    const p = await open();
+    const s = await state(p);
+    assert.equal(s.nodes, 7);
+    assert.ok(s.spans > 100);
+    assert.equal(await surfaceText(p), s.text);
+    const dom = await p.evaluate(() => {
+      const t = document.querySelector("textarea.weft-surface");
+      return { children: t.childNodes.length, value: t.value, clone: document.querySelectorAll("body > div[aria-hidden]").length };
+    });
+    assert.deepEqual(dom, { children: 0, value: s.text, clone: 0 });
+    assert.equal(await p.locator("[data-node]").count(), 7);
+    await p.screenshot({ path: path.join(out, "demo.png") });
+    return p;
+  },
+
+  async "lenses paint, switch without touching ranges or the DOM, and clean mode clears"() {
+    const p = await open();
+    const before = await layers(p);
+    await p.evaluate(() => {
+      window.objects = [...CSS.highlights.values()];
+      window.mutations = 0;
+      new MutationObserver((m) => (window.mutations += m.length)).observe(document.querySelector("[data-canvas]"), { subtree: true, childList: true, attributes: true, characterData: true });
+    });
+    // Count mutations first: Playwright itself touches the page when it takes screenshots.
+    for (const k of ["Alt+Digit2", "Alt+Digit3", `${mod}+Period`, "Alt+Digit1"]) await p.keyboard.press(k);
+    assert.equal(await p.evaluate(() => window.mutations), 0);
+    const surprise = await colour(p);
+    await p.keyboard.press("Alt+Digit2");
+    const fork = await colour(p);
+    await p.keyboard.press("Alt+Digit3");
+    const prov = await colour(p);
+    await p.screenshot({ path: path.join(out, "provenance.png") });
+    await p.keyboard.press(`${mod}+Period`);
+    const clean = await colour(p);
+    await p.keyboard.press(`${mod}+Period`);
+    assert.equal(await p.evaluate(() => document.documentElement.dataset.lens), "provenance");
+    assert.ok(surprise.warm > 8000 && surprise.cool < 500, JSON.stringify(surprise));
+    assert.ok(fork.cool > 1000 && fork.warm < 500, JSON.stringify(fork));
+    assert.ok(prov.warm > 1000 && prov.cool > 2000, JSON.stringify(prov));
+    assert.ok(clean.warm + clean.cool < 200, JSON.stringify(clean));
+    assert.deepEqual(await layers(p), before);
+    assert.equal(await p.evaluate(() => [...CSS.highlights.values()].every((h, i) => h === window.objects[i])), true);
+    return p;
+  },
+
+  async "fork thresholds re-bucket live"() {
+    const p = await open();
+    await p.click('[data-lens-button="fork"]');
+    const count = async () => Number((await p.textContent('[data-testid="fork-count"]')).split(" ")[0]);
+    const a = await count();
+    await p.locator('input[aria-label="Entropy above"]').fill("0.8");
+    const b = await count();
+    const l = await layers(p);
+    assert.ok(b > a && a > 0, `${a} -> ${b}`);
+    assert.equal(l["weft-fork"].length + l["weft-fork-strong"].length, b);
+    await p.screenshot({ path: path.join(out, "forks.png") });
+    return p;
+  },
+
+  async "inspect, splice, and scrub between siblings"() {
+    const p = await open();
+    const s0 = await state(p);
+    await p.keyboard.press("Alt+KeyI");
+    const t = await token(p, " about");
+    const r = await rectOf(p, t);
+    await p.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+    const pop = p.locator("[data-inspector]");
+    await pop.waitFor();
+    const box = await pop.boundingBox();
+    assert.ok(Math.abs(box.y - (r.y + r.height + 6)) < 2 || Math.abs(box.y + box.height + 6 - r.y) < 2, "popover is anchored to the token");
+    assert.match(await pop.innerText(), /\u00b7about/);
+    assert.equal(await pop.locator("[data-alt]").count(), 10);
+    await p.screenshot({ path: path.join(out, "inspector.png") });
+    const alt = pop.locator('[data-alt="other"]').first();
+    await alt.click();
+    await p.waitForFunction((n) => window.weft.active.spans.length > n + 5, t.index);
+    const s1 = await state(p);
+    assert.equal(s1.nodes, s0.nodes + 1);
+    assert.equal(await p.locator("[data-node]").count(), s0.nodes + 1);
+    assert.equal(s1.text.slice(0, t.start), s0.text.slice(0, t.start));
+    assert.equal(await p.evaluate((i) => window.weft.active.spans[i].source, t.index), "human-spliced");
+    assert.equal(await p.evaluate((id) => window.weft.get().loom.nodes[id].text, s0.root), s0.text);
+    await idle(p);
+    const spliced = (await state(p)).text;
+    assert.match(await p.textContent('[data-testid="sibling-pill"]'), /Branch 4 \/ 4/);
+    await p.keyboard.press(`${mod}+BracketRight`); // wraps to the original
+    assert.equal(await surfaceText(p), s0.text);
+    assert.match(await p.textContent('[data-testid="sibling-pill"]'), /Branch 1 \/ 4/);
+    await p.keyboard.press(`${mod}+BracketLeft`);
+    assert.equal(await surfaceText(p), spliced);
+    // The highlights follow the text, not the previous branch.
+    const l = await layers(p);
+    assert.deepEqual(l["weft-prov-splice"], [[t.start, (await state(p)).text.indexOf(await p.evaluate((i) => window.weft.active.spans[i].text, t.index), t.start) + (await p.evaluate((i) => window.weft.active.spans[i].text.length, t.index))]]);
+    return p;
+  },
+
+  async "auto-pause stops at a fork, then accepts, then takes an alternative"() {
+    const p = await open();
+    await p.keyboard.press("Alt+KeyP");
+    await p.focus(".weft-surface");
+    await p.keyboard.press(`${mod}+Enter`);
+    await p.waitForSelector('[data-inspector][data-mode="paused"]', { timeout: 15000 });
+    const s = await state(p);
+    assert.equal(s.streaming, 0);
+    assert.equal(s.inspector.spanIndex, s.spans - 1);
+    assert.ok(await p.evaluate(() => window.weft.inspectedSpan().entropy > window.weft.get().settings.autoPause.entropy));
+    await p.waitForTimeout(200);
+    assert.equal((await state(p)).text, s.text, "nothing arrives after the pause");
+    await p.screenshot({ path: path.join(out, "paused.png") });
+    await p.keyboard.press(`${mod}+Enter`);
+    await p.waitForFunction((n) => window.weft.active.spans.length > n && window.weft.get().inspector?.mode === "paused", s.spans, { timeout: 15000 });
+    const s2 = await state(p);
+    assert.equal(s2.active, s.active);
+    assert.ok(s2.text.startsWith(s.text));
+    await p.keyboard.press("Enter"); // the preselected alternative
+    await p.waitForFunction((id) => window.weft.get().loom.activeId !== id, s2.active);
+    const s3 = await state(p);
+    assert.equal(s3.nodes, s2.nodes + 1);
+    assert.equal(await p.evaluate((id) => window.weft.get().loom.nodes[id].text, s2.active), s2.text);
+    return p;
+  },
+
+  async "mid-document edit keeps the prefix, forks once, undoes natively, and rescores"() {
+    const p = await open();
+    const s0 = await state(p);
+    const t = await token(p, " heartbeat");
+    const before = await p.evaluate((i) => JSON.stringify(window.weft.active.spans.slice(0, i)), t.index);
+    await p.focus(".weft-surface");
+    await p.evaluate((o) => window.weft.surface.setSelection(o + 1, o + 10), t.start);
+    await p.keyboard.type("bell");
+    const s1 = await state(p);
+    assert.equal(s1.nodes, s0.nodes + 1);
+    assert.equal(s1.dirty, true);
+    assert.equal(s1.text, s0.text.replace(" heartbeat", " bell"));
+    assert.equal(await surfaceText(p), s1.text);
+    assert.equal(s1.until, t.start);
+    assert.equal(await p.evaluate(() => JSON.stringify(window.weft.active.spans)), before);
+    assert.deepEqual((await layers(p))["weft-unscored"].at(-1), [t.start, s1.text.length]);
+    await p.screenshot({ path: path.join(out, "edited.png") });
+    // The browser groups the typing into steps of its own choosing.
+    let steps = 0;
+    while ((await surfaceText(p)) !== s0.text && steps < 5) await p.keyboard.press(`${mod}+z`), steps++;
+    assert.equal(await surfaceText(p), s0.text, "native undo restores the text");
+    assert.equal((await state(p)).nodes, s0.nodes + 1);
+    while (steps-- > 0) await p.keyboard.press(`${mod}+Shift+z`);
+    assert.equal(await surfaceText(p), s1.text, "native redo");
+    await p.keyboard.press(`${mod}+Shift+r`);
+    await p.waitForFunction((n) => window.weft.active.scoredUntilOffset === n, s1.text.length);
+    const l = await layers(p);
+    assert.ok(l["weft-prov-override"].some(([a, b]) => a <= t.start + 1 && b >= t.start + 5), "the odd word is a surprising override");
+    const after = await p.evaluate((i) => window.weft.active.spans.slice(0, i).map((x) => x.chosenLogprob), t.index);
+    assert.deepEqual(after, JSON.parse(before).map((x) => x.chosenLogprob), "prefix scores are unchanged");
+    return p;
+  },
+
+  async "fork storm runs three branches in parallel and stops cleanly"() {
+    const p = await open();
+    const s0 = await state(p);
+    const t = await token(p, " silence");
+    await p.focus(".weft-surface");
+    await p.evaluate((o) => window.weft.surface.setSelection(o + 2), t.start);
+    await p.keyboard.press(`${mod}+Shift+f`);
+    await p.waitForFunction(() => window.weft.get().streaming.size === 3);
+    const seeds = await p.evaluate(({ start, known }) => Object.values(window.weft.get().loom.nodes).filter((n) => n.forkCharOffset === start && !known.includes(n.id)).map((n) => n.spans.find((x) => x.start === start).text), { start: t.start, known: [] });
+    assert.deepEqual(seeds, t.topK.slice(0, 3).map((c) => c.token));
+    await p.waitForTimeout(300);
+    await p.screenshot({ path: path.join(out, "storm.png") });
+    await p.evaluate(() => window.weft.stopAll());
+    const sizes = () => p.evaluate(() => Object.values(window.weft.get().loom.nodes).map((n) => n.text.length).join());
+    const a = await sizes();
+    await p.waitForTimeout(200);
+    assert.equal(await sizes(), a);
+    assert.equal((await state(p)).nodes, s0.nodes + 3);
+    return p;
+  },
+
+  async "option-hover peeks at the token under the pointer, on every wrapped and scrolled line"() {
+    const p = await open({ context: { viewport: { width: 760, height: 480 } } });
+    for (const top of [0, 180, 333]) {
+      await p.evaluate((y) => (document.querySelector(".weft-surface").scrollTop = y), top);
+      const r = await roundTrip(p);
+      assert.ok(r.checked > 10, `checked ${r.checked}`);
+      assert.deepEqual(r.wrong, []);
+    }
+    await p.evaluate(() => (document.querySelector(".weft-surface").scrollTop = 0));
+    const t = await token(p, " patient");
+    const r = await rectOf(p, t);
+    await p.keyboard.down("Alt");
+    await p.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+    await p.waitForSelector('[data-inspector][data-mode="peek"]');
+    assert.match(await p.textContent("[data-inspector]"), /patient/);
+    await p.keyboard.up("Alt");
+    await p.waitForSelector("[data-inspector]", { state: "detached" });
+    return p;
+  },
+
+  async "geometry clone agrees with native geometry when it is needed"() {
+    const p = await open({ context: { viewport: { width: 760, height: 480 } }, init: () => delete Document.prototype.caretPositionFromPoint });
+    await p.evaluate(() => (document.querySelector(".weft-surface").scrollTop = 120));
+    const r = await roundTrip(p);
+    assert.ok(r.checked > 10);
+    assert.deepEqual(r.wrong, []);
+    const diff = await p.evaluate(() => {
+      const el = document.querySelector(".weft-surface");
+      return Math.max(...window.weft.active.spans.filter((s) => s.text.trim()).map((s) => {
+        const a = [...el.createValueRange(s.start, s.end).getClientRects()].filter((x) => x.width).at(-1);
+        const b = window.weft.surface.getRectForRange(s.start, s.end);
+        return Math.max(Math.abs(a.left - b.left), Math.abs(a.top - b.top), Math.abs(a.width - b.width));
+      }));
+    });
+    assert.ok(diff < 1, `clone is off by ${diff}px`);
+    return p;
+  },
+
+  async "CodeMirror fallback: same ranges, same layout, same behaviour"() {
+    const [p, q] = await Promise.all([open(), open({ init: noOpaqueRange })]);
+    assert.equal(await q.evaluate(() => window.weft.surface.engine), "codemirror");
+    assert.equal(await q.locator("textarea.weft-surface").count(), 0);
+    assert.equal(await surfaceText(q), await surfaceText(p));
+    const measure = (x) => x.evaluate(() => window.weft.active.spans.slice(0, 90).filter((s) => s.text.trim()).map((s) => { const r = window.weft.surface.getRectForRange(s.start, s.end); return [r.left, r.top, r.width]; }));
+    const [a, b] = await Promise.all([measure(p), measure(q)]);
+    const off = Math.max(...a.map((r, i) => Math.max(...r.map((v, k) => Math.abs(v - b[i][k])))));
+    assert.ok(off < 1.5, `token boxes differ by up to ${off}px`);
+    const paint = await colour(q);
+    assert.ok(paint.warm > 8000, JSON.stringify(paint));
+    await q.screenshot({ path: path.join(out, "codemirror.png") });
+    assert.deepEqual((await roundTrip(q)).wrong, []);
+    const t = await token(q, " about");
+    await q.click(".cm-content");
+    await q.evaluate((o) => window.weft.surface.setSelection(o + 1), t.start);
+    await q.keyboard.press(`${mod}+i`);
+    await q.locator('[data-alt="other"]').first().click();
+    await idle(q);
+    await q.keyboard.press(`${mod}+BracketLeft`);
+    const s = await state(q);
+    await q.evaluate(() => window.weft.surface.setSelection(5));
+    await q.keyboard.type("X");
+    assert.equal(await surfaceText(q), `${s.text.slice(0, 5)}X${s.text.slice(5)}`);
+    await q.keyboard.press(`${mod}+z`);
+    assert.equal(await surfaceText(q), s.text);
+    assert.deepEqual(q.errors, []);
+    // Switching back by hand is refused; on a capable browser both engines can be chosen live.
+    await p.evaluate(() => window.weft.settings({ engine: "codemirror" }));
+    await p.waitForSelector(".weft-surface-cm");
+    await p.evaluate(() => window.weft.settings({ engine: "auto" }));
+    await p.waitForSelector("textarea.weft-surface");
+    assert.equal(await surfaceText(p), (await state(p)).text);
+    return p;
+  },
+
+  async "work survives a reload, and exports round-trip"() {
+    const p = await open();
+    const t = await token(p, " tide").then((x) => x ?? token(p, " island"));
+    await p.evaluate((i) => window.weft.splice(window.weft.get().loom.activeId, i, window.weft.active.spans[i].topK.find((c) => c.token !== window.weft.active.spans[i].text)), t.index);
+    await idle(p);
+    await p.waitForFunction(() => window.weft.get().saved === "saved");
+    const loom = await p.evaluate(() => JSON.stringify(window.weft.get().loom));
+    await p.reload();
+    await p.waitForSelector(".weft-surface");
+    assert.deepEqual(JSON.parse(await p.evaluate(() => JSON.stringify(window.weft.get().loom))), JSON.parse(loom));
+
+    const run = async (name) => {
+      await p.keyboard.press(`${mod}+k`);
+      await p.keyboard.type(name);
+      const [d] = await Promise.all([p.waitForEvent("download"), p.keyboard.press("Enter")]);
+      const file = path.join(out, d.suggestedFilename());
+      await d.saveAs(file);
+      return file;
+    };
+    const json = await run("Export .loom");
+    await p.evaluate(() => window.weft.newLoom());
+    assert.equal((await state(p)).nodes, 1);
+    await p.evaluate((s) => window.weft.importFile(new File([s], "x.loom.json")), fs.readFileSync(json, "utf8"));
+    await p.waitForFunction(() => Object.keys(window.weft.get().loom.nodes).length === 8);
+    assert.deepEqual(JSON.parse(await p.evaluate(() => JSON.stringify(window.weft.get().loom))), JSON.parse(loom));
+
+    const html = await run("HTML viewer");
+    const v = await open({ url: `file://${html}`, wait: "pre" });
+    const requests = [];
+    v.on("request", (r) => requests.push(r.url()));
+    assert.equal(await v.evaluate(() => document.querySelector("pre").childElementCount), 0);
+    assert.equal(await v.evaluate(() => document.querySelector("pre").textContent), (await state(p)).text);
+    assert.ok((await v.evaluate(() => CSS.highlights.size)) > 10);
+    await v.click('[data-set="fork"]');
+    assert.equal(await v.evaluate(() => document.documentElement.dataset.lens), "fork");
+    const at = await v.evaluate(() => { const r = new Range(); const n = document.querySelector("pre").firstChild; const i = n.data.indexOf("patient"); r.setStart(n, i); r.setEnd(n, i + 7); return r.getBoundingClientRect().toJSON(); });
+    await v.mouse.move(at.x + 20, at.y + 8);
+    assert.match(await v.textContent("#tip"), /patient/);
+    await v.screenshot({ path: path.join(out, "export.png") });
+    assert.deepEqual(v.errors, []);
+    assert.deepEqual(requests, []);
+    return p;
+  },
+
+  async "odd input: CRLF, emoji, CJK and an empty document"() {
+    const p = await open();
+    await p.evaluate(() => window.weft.newLoom());
+    await p.focus(".weft-surface");
+    await p.evaluate(() => document.execCommand("insertText", false, "a\r\nb \u{1F468}\u200D\u{1F469}\u200D\u{1F467} \u4f60\u597d"));
+    const s = await state(p);
+    assert.equal(s.text, "a\nb \u{1F468}\u200D\u{1F469}\u200D\u{1F467} \u4f60\u597d");
+    assert.equal(await surfaceText(p), s.text);
+    await p.keyboard.press(`${mod}+Enter`);
+    await p.waitForFunction(() => window.weft.active.spans.length > 8);
+    await p.evaluate(() => window.weft.stopAll());
+    await p.keyboard.press(`${mod}+Shift+r`);
+    await p.waitForFunction(() => window.weft.active.scoredUntilOffset === window.weft.active.text.length && !window.weft.get().scoring);
+    assert.equal(await p.evaluate(() => window.weft.active.spans.every((x) => window.weft.active.text.slice(x.start, x.end) === x.text)), true);
+    assert.deepEqual((await roundTrip(p)).wrong, []);
+    await p.keyboard.press(`${mod}+a`);
+    await p.keyboard.press("Backspace");
+    assert.equal((await state(p)).text, "");
+    return p;
+  },
+
+  async "compare view and rail"() {
+    const p = await open();
+    const at = await p.evaluate(() => {
+      const el = document.querySelectorAll("[data-node]")[2];
+      const q = el.getPointAtLength(el.getTotalLength() * 0.8);
+      const m = el.getScreenCTM();
+      return { x: q.x * m.a + m.e, y: q.y * m.d + m.f };
+    });
+    await p.keyboard.down("Shift");
+    await p.mouse.click(at.x, at.y);
+    await p.keyboard.up("Shift");
+    await p.waitForSelector("dialog[aria-label='Compare branches']");
+    const chart = await p.locator("dialog svg[role=img]").boundingBox();
+    await p.mouse.move(chart.x + chart.width * 0.3, chart.y + 50);
+    await p.screenshot({ path: path.join(out, "compare.png") });
+    await p.keyboard.press("Escape");
+    await p.waitForSelector("dialog", { state: "detached" });
+    return p;
+  },
+};
+
+const perf = async () => {
+  const p = await open();
+  const results = [];
+  for (const engine of ["auto", "codemirror"]) {
+    await p.evaluate((e) => window.weft.settings({ engine: e }), engine);
+    await p.waitForSelector(engine === "auto" ? "textarea.weft-surface" : ".weft-surface-cm");
+    await p.waitForTimeout(200);
+    await p.evaluate(() => window.weft.openPanel("settings"));
+    await p.click('[data-testid="benchmark"]');
+    await p.waitForFunction((n) => document.querySelectorAll('[data-testid="benchmark-results"] thead th').length === 2 && !document.querySelector('[data-testid="benchmark"]').disabled && n >= 0, results.length, { timeout: 60000 });
+    results.push(await p.locator('[data-testid="benchmark-results"]').innerText());
+    await p.keyboard.press("Escape");
+    assert.equal(await surfaceText(p), (await state(p)).text, "the document comes back after a benchmark");
+  }
+  console.log(results.join("\n").replace(/^/gm, "    "));
+  const num = (label) => Number(new RegExp(`${label}\\s+([\\d.]+)`).exec(results[0])[1]);
+  assert.ok(num("Threshold change") < 16, "re-bucketing plus setHighlights must stay under 16 ms");
+  assert.ok(num("Lens switch") < 5, "a lens switch must stay under 5 ms");
+  assert.ok(num("Find a token") < 100, "lookup must stay under 0.1 ms");
+  assert.equal(num("DOM nodes in editor"), 0);
+  return p;
+};
+
+const filter = process.argv[2]?.toLowerCase() ?? "";
+let failed = 0;
+const report = async (name, fn) => {
+  const t = performance.now();
+  try {
+    const p = await fn();
+    assert.deepEqual(p.errors, [], "console errors");
+    await p.context().close();
+    console.log(`ok    ${name} (${Math.round(performance.now() - t)} ms)`);
+  } catch (e) {
+    failed++;
+    console.log(`FAIL  ${name}\n      ${String(e.message ?? e).split("\n").slice(0, 14).join("\n      ")}`);
+  }
+};
+const queue = Object.entries(scenarios).filter(([n]) => n.toLowerCase().includes(filter));
+await Promise.all(Array.from({ length: 6 }, async () => { for (let s; (s = queue.shift()); ) await report(...s); }));
+if (!filter || "performance".includes(filter)) await report("performance with 10,000 tokens", perf);
+await browser.close();
+await server?.close();
+console.log(failed ? `\n${failed} failed` : "\nAll browser checks passed");
+process.exit(failed ? 1 : 0);

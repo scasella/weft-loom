@@ -1,0 +1,83 @@
+import type { EngineName } from "../engine/types";
+import { DEFAULT_THRESHOLDS, type Lens, type Thresholds } from "../loom/lenses";
+import { BROWSER_MODELS, type BrowserModelId } from "../providers/browser/models";
+import { BrowserProvider } from "../providers/browser/provider";
+import { DemoProvider } from "../providers/demo";
+import { OpenAICompatibleProvider, PRESETS, type ServerConfig } from "../providers/openai";
+import type { InferenceProvider } from "../providers/types";
+
+export interface Settings {
+  lens: Lens;
+  theme: "system" | "light" | "dark";
+  font: "sans" | "mono";
+  engine: "auto" | EngineName;
+  spellcheck: boolean;
+  railOpen: boolean;
+  inspectMode: boolean;
+  thresholds: Thresholds;
+  autoPause: { on: boolean; entropy: number; minTop1: number };
+  sampling: { maxTokens: number; temperature: number; topP: number; minP: number; topLogprobs: number };
+  provider: "demo" | "browser" | "server";
+  browserModel: BrowserModelId;
+  server: ServerConfig;
+}
+
+/** False on a static host such as GitHub Pages, where nothing can forward requests. */
+export const HAS_RELAY = !import.meta.env.VITE_HOSTED;
+
+export const DEFAULT_SETTINGS: Settings = {
+  lens: "surprise",
+  theme: "system",
+  font: "sans",
+  engine: "auto",
+  spellcheck: false,
+  railOpen: true,
+  inspectMode: false,
+  thresholds: DEFAULT_THRESHOLDS,
+  autoPause: { on: false, entropy: 1.6, minTop1: 0 },
+  sampling: { maxTokens: 160, temperature: 0.8, topP: 0.95, minP: 0.05, topLogprobs: 10 },
+  provider: "demo",
+  browserModel: "smollm2-360m",
+  server: { kind: "llama", baseUrl: PRESETS.llama.baseUrl, model: "", mode: "completions", relay: HAS_RELAY, chatInstruction: "Continue the text. Reply with the continuation only." },
+};
+
+const KEY = "weft.settings";
+const API_KEY = "weft.apiKey";
+
+export function loadSettings(): Settings {
+  const d = DEFAULT_SETTINGS;
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings>;
+    return {
+      ...d,
+      ...s,
+      // On a narrow window the rail covers the text, so it starts closed there.
+      railOpen: innerWidth >= 768 && (s.railOpen ?? true),
+      browserModel: s.browserModel && s.browserModel in BROWSER_MODELS ? s.browserModel : d.browserModel,
+      lens: s.lens && s.lens !== "clean" ? s.lens : d.lens,
+      thresholds: { ...d.thresholds, ...s.thresholds },
+      autoPause: { ...d.autoPause, ...s.autoPause },
+      sampling: { ...d.sampling, ...s.sampling },
+      server: { ...d.server, ...s.server, ...(HAS_RELAY ? {} : { relay: false }), apiKey: sessionStorage.getItem(API_KEY) ?? undefined },
+    };
+  } catch {
+    return { ...d, railOpen: innerWidth >= 768 };
+  }
+}
+
+/** The API key goes to sessionStorage only: it is gone when the tab closes and is never exported. */
+export function saveSettings(s: Settings): void {
+  try {
+    const { apiKey, ...server } = s.server;
+    localStorage.setItem(KEY, JSON.stringify({ ...s, server }));
+    localStorage.setItem("weft.theme", s.theme);
+    if (apiKey) sessionStorage.setItem(API_KEY, apiKey);
+    else sessionStorage.removeItem(API_KEY);
+  } catch {
+    // Private mode or full storage: settings just do not persist.
+  }
+}
+
+const demo = new DemoProvider();
+export const makeProvider = (s: Settings): InferenceProvider =>
+  s.provider === "demo" ? demo : s.provider === "browser" ? new BrowserProvider(s.browserModel) : new OpenAICompatibleProvider(s.server);

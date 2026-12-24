@@ -1,0 +1,203 @@
+import { useEffect, useRef, useState } from "react";
+import { createSurface } from "../engine";
+import type { EditorSurfaceAdapter, EngineName } from "../engine/types";
+import { activeNode } from "../loom/dag";
+import { allLayers, type Thresholds } from "../loom/lenses";
+import { findSpanIndex } from "../loom/spans";
+import type { LoomNode } from "../loom/types";
+import { store } from "../state/store";
+import { useStore } from "../state/useStore";
+import { commandKeys, compareSiblings } from "./commands";
+import { keyLabel } from "./format";
+import { Icon } from "./Icon";
+import { Inspector } from "./Inspector";
+
+const HOVER_MS = 40;
+/** Time on a new token before an open peek moves to it, so the pointer can cross text to reach the popover */
+const DWELL_MS = 140;
+
+/** Pushes store state into an editor surface. Runs on every store change, outside React. */
+function bindSurface(surface: EditorSurfaceAdapter): () => void {
+  let node: LoomNode | null = null;
+  let thresholds: Thresholds | null = null;
+  let active: { id: string; index: number } | null = null;
+
+  const sync = () => {
+    const s = store.get();
+    if (!s.ready) return;
+    const next = activeNode(s.loom);
+    const changed = next !== node || s.settings.thresholds !== thresholds;
+    if (next.text !== node?.text && surface.getValue() !== next.text) {
+      const old = surface.getValue();
+      const sel = surface.getSelection();
+      const appended = next.id === node?.id && next.text.startsWith(old);
+      const follow = appended && s.streaming.has(next.id) && sel.start === old.length && sel.end === old.length;
+      node = next; // before setValue, which can re-enter through caret events
+      surface.setValue(next.text);
+      if (follow) {
+        // Keep the caret at the growing end, and keep it in view only if it already was.
+        const visible = isVisible(surface, old.length);
+        surface.setSelection(next.text.length);
+        if (visible) surface.revealOffset(next.text.length);
+      }
+    }
+    node = next;
+    thresholds = s.settings.thresholds;
+    if (changed) surface.setHighlights(allLayers(next, thresholds));
+
+    const i = s.inspector;
+    const span = i && i.nodeId === next.id ? next.spans[i.spanIndex] : undefined;
+    if (span ? active?.id !== next.id || active.index !== span.index || changed : active) {
+      surface.setHighlights([{ name: "weft-active-token", ranges: span ? [{ start: span.start, end: span.end }] : [] }]);
+      active = span ? { id: next.id, index: span.index } : null;
+    }
+  };
+  sync();
+  return store.subscribe(sync);
+}
+
+function isVisible(surface: EditorSurfaceAdapter, offset: number): boolean {
+  if (offset === 0) return true;
+  const r = surface.getRectForRange(offset - 1, offset);
+  return !!r && r.bottom > 0 && r.top < innerHeight;
+}
+
+export function Canvas({ onEngine }: { onEngine: (e: EngineName) => void }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [surface, setSurface] = useState<EditorSurfaceAdapter | null>(null);
+  const engine = useStore((s) => s.settings.engine);
+  const spellcheck = useStore((s) => s.settings.spellcheck);
+  const inspectMode = useStore((s) => s.settings.inspectMode);
+  const ready = useStore((s) => s.ready);
+
+  useEffect(() => {
+    if (!ready) return;
+    let dead = false;
+    let cleanup = () => {};
+    void createSurface(engine).then((s) => {
+      if (dead || !host.current) return;
+      s.mount(host.current);
+      store.surface = s;
+      const offs = [bindSurface(s), s.onChange((text) => store.edit(text)), s.onCaretChange((c) => store.setCaret(c))];
+      s.setSelection(Math.min(store.get().caret, s.getValue().length));
+      setSurface(s);
+      onEngine(s.engine);
+      cleanup = () => {
+        for (const off of offs) off();
+        if (store.surface === s) store.surface = null;
+        s.destroy();
+      };
+    });
+    return () => {
+      dead = true;
+      cleanup();
+      setSurface(null);
+    };
+  }, [engine, ready, onEngine]);
+
+  useEffect(() => surface?.setSpellcheck(spellcheck), [surface, spellcheck]);
+
+  // Option-hover peeks; a click in inspect mode, or an Option-click, pins.
+  useEffect(() => {
+    const el = host.current;
+    if (!el || !surface) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let lastRun = 0;
+    let point = { x: 0, y: 0 };
+
+    const spanAt = (x: number, y: number) => {
+      const offset = surface.getOffsetFromPoint(x, y);
+      return offset === null ? -1 : findSpanIndex(store.active.spans, offset);
+    };
+    const probe = () => {
+      timer = null;
+      lastRun = performance.now();
+      const i = spanAt(point.x, point.y);
+      if (i >= 0) store.inspect(i, "peek");
+    };
+    const move = (e: MouseEvent) => {
+      if (!e.altKey || e.buttons) return;
+      const open = store.get().inspector;
+      if (open && open.mode !== "peek") return;
+      point = { x: e.clientX, y: e.clientY };
+      if (open) {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(probe, DWELL_MS);
+      } else {
+        timer ??= setTimeout(probe, Math.max(0, HOVER_MS - (performance.now() - lastRun)));
+      }
+    };
+    const click = (e: MouseEvent) => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      if (!e.altKey && !store.get().settings.inspectMode) return store.closeInspector();
+      const i = spanAt(e.clientX, e.clientY);
+      if (i >= 0) store.inspect(i, "pinned");
+      else store.closeInspector();
+    };
+    const keyup = (e: KeyboardEvent) => {
+      if (e.key !== "Alt") return;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      if (store.get().inspector?.mode === "peek" && !document.querySelector("[data-inspector]:hover")) store.closeInspector();
+    };
+    el.addEventListener("mousemove", move);
+    el.addEventListener("click", click);
+    window.addEventListener("keyup", keyup);
+    return () => {
+      if (timer) clearTimeout(timer);
+      el.removeEventListener("mousemove", move);
+      el.removeEventListener("click", click);
+      window.removeEventListener("keyup", keyup);
+    };
+  }, [surface]);
+
+  return (
+    <div className={`relative min-h-0 min-w-0 flex-1 ${inspectMode ? "inspecting" : ""}`}>
+      <div ref={host} className="absolute inset-0" data-canvas />
+      <EmptyHint />
+      <SiblingPill />
+      {surface && <Inspector surface={surface} />}
+    </div>
+  );
+}
+
+function EmptyHint() {
+  const empty = useStore((s) => s.ready && activeNode(s.loom).text === "");
+  if (!empty) return null;
+  return (
+    <p className="pointer-events-none absolute inset-x-0 top-14 mx-auto w-[74ch] max-w-full px-6 text-ink-3" style={{ font: "var(--text-size)/1.75 var(--text-font)" }}>
+      Write an opening, then press {keyLabel(commandKeys("generate"))} to continue it.
+    </p>
+  );
+}
+
+function SiblingPill() {
+  const loom = useStore((s) => s.loom);
+  const caret = useStore((s) => s.caret);
+  const paused = useStore((s) => s.inspector?.mode === "paused");
+  void loom;
+  void caret;
+  const g = store.siblings();
+  if (!g || paused) return null;
+  const step = (d: 1 | -1) => () => {
+    store.cycleSibling(d);
+    store.surface?.focus();
+  };
+  return (
+    <div className="pop absolute bottom-5 left-1/2 flex -translate-x-1/2 items-center rounded-full! p-0.5" data-testid="sibling-pill">
+      <button className="btn rounded-full px-1.5" onClick={step(-1)} aria-label="Previous sibling branch" title={keyLabel(commandKeys("prev"))}>
+        <Icon name="left" />
+      </button>
+      <span className="px-1 text-ink-2 tabular-nums" aria-live="polite">
+        Branch {g.index + 1} / {g.memberIds.length}
+      </span>
+      <button className="btn rounded-full px-1.5" onClick={step(1)} aria-label="Next sibling branch" title={keyLabel(commandKeys("next"))}>
+        <Icon name="right" />
+      </button>
+      <button className="btn rounded-full px-1.5" onClick={compareSiblings} aria-label="Compare with next sibling" title={`Compare ${keyLabel(commandKeys("compare"))}`}>
+        <Icon name="compare" />
+      </button>
+    </div>
+  );
+}

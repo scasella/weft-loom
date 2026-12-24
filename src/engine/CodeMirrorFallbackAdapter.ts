@@ -1,0 +1,177 @@
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { EditorSelection, EditorState, StateEffect, StateField, Transaction, type Range } from "@codemirror/state";
+import { Decoration, type DecorationSet, EditorView, keymap } from "@codemirror/view";
+import { commonPrefixLength } from "../loom/spans";
+import { Emitter, visibleEnd } from "./emitter";
+import type { EditorSurfaceAdapter, HighlightLayer } from "./types";
+
+const setDecorations = StateEffect.define<DecorationSet>();
+
+const decorationField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setDecorations)) return e.value;
+    return value.map(tr.changes);
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+/**
+ * Fallback engine for browsers without OpaqueRange. This is the only module that
+ * imports CodeMirror; it is loaded on demand so the primary path never downloads it.
+ */
+export class CodeMirrorFallbackAdapter implements EditorSurfaceAdapter {
+  readonly engine = "codemirror" as const;
+  private view!: EditorView;
+  private changes = new Emitter<[string, number]>();
+  private carets = new Emitter<[number]>();
+  private layers = new Map<string, HighlightLayer>();
+  private marks = new Map<string, Decoration>();
+  private last = "";
+  private programmatic = false;
+  private lastCaret = -1;
+
+  mount(container: HTMLElement) {
+    this.view = new EditorView({
+      parent: container,
+      state: EditorState.create({
+        doc: "",
+        extensions: [
+          history(),
+          keymap.of([...historyKeymap, ...defaultKeymap.filter((k) => !/Mod-|Ctrl-|Alt-/.test((k.key ?? "") + (k.mac ?? "")))]),
+          EditorView.lineWrapping,
+          decorationField,
+          EditorView.contentAttributes.of({ "aria-label": "Loom text", spellcheck: "false", autocorrect: "off", autocapitalize: "off" }),
+          EditorView.updateListener.of((u) => {
+            if (u.docChanged && !this.programmatic) {
+              const text = u.state.doc.toString();
+              const editOffset = commonPrefixLength(this.last, text);
+              this.last = text;
+              this.changes.emit(text, editOffset);
+              this.emitCaret(true);
+            } else if (u.selectionSet) {
+              this.emitCaret(false);
+            }
+          }),
+        ],
+      }),
+    });
+    this.view.dom.classList.add("weft-surface-cm");
+  }
+
+  destroy() {
+    this.changes.clear();
+    this.carets.clear();
+    this.view.destroy();
+  }
+
+  private emitCaret(force: boolean) {
+    const c = this.view.state.selection.main.head;
+    if (!force && c === this.lastCaret) return;
+    this.lastCaret = c;
+    this.carets.emit(c);
+  }
+
+  setValue(text: string, selection?: { start: number; end: number }) {
+    const old = this.view.state.doc.toString();
+    if (text !== old) {
+      const keep = commonPrefixLength(old, text);
+      this.programmatic = true;
+      try {
+        this.view.dispatch({
+          changes: { from: keep, to: old.length, insert: text.slice(keep) },
+          annotations: Transaction.addToHistory.of(false),
+        });
+      } finally {
+        this.programmatic = false;
+      }
+      this.last = this.view.state.doc.toString();
+    }
+    if (selection) this.setSelection(selection.start, selection.end);
+  }
+
+  getValue() {
+    return this.last;
+  }
+
+  private mark(name: string): Decoration {
+    let m = this.marks.get(name);
+    if (!m) this.marks.set(name, (m = Decoration.mark({ class: name })));
+    return m;
+  }
+
+  setHighlights(layers: HighlightLayer[]) {
+    for (const l of layers) this.layers.set(l.name, l);
+    const max = this.view.state.doc.length;
+    const ranges: Range<Decoration>[] = [];
+    for (const { name, ranges: rs } of this.layers.values()) {
+      const m = this.mark(name);
+      for (const r of rs) {
+        const end = Math.min(r.end, max);
+        if (end > r.start) ranges.push(m.range(r.start, end));
+      }
+    }
+    this.view.dispatch({ effects: setDecorations.of(Decoration.set(ranges, true)) });
+  }
+
+  getOffsetFromPoint(x: number, y: number): number | null {
+    const at = this.view.posAtCoords({ x, y });
+    if (at === null) return null;
+    for (const o of [at, at - 1]) {
+      if (o < 0 || o >= this.view.state.doc.length) continue;
+      if (this.rects(o, o + 1).some((r) => x >= r.left - 0.5 && x <= r.right + 0.5 && y >= r.top - 4 && y <= r.bottom + 4)) return o;
+    }
+    return null;
+  }
+
+  private rects(start: number, end: number): DOMRect[] {
+    const a = this.view.domAtPos(start, 1);
+    const b = this.view.domAtPos(end, -1);
+    const r = document.createRange();
+    try {
+      r.setStart(a.node, a.offset);
+      r.setEnd(b.node, b.offset);
+    } catch {
+      return [];
+    }
+    return [...r.getClientRects()];
+  }
+
+  getRectForRange(start: number, end: number): DOMRect | null {
+    const rects = this.rects(start, visibleEnd(this.last, start, end));
+    const last = rects.filter((r) => r.width > 0).at(-1);
+    if (last) return last;
+    const c = this.view.coordsAtPos(start);
+    return c ? new DOMRect(c.left, c.top, 1, c.bottom - c.top) : null;
+  }
+
+  onChange(cb: (newText: string, editOffset: number) => void) {
+    return this.changes.on(cb);
+  }
+  onCaretChange(cb: (offset: number) => void) {
+    return this.carets.on(cb);
+  }
+  getSelection() {
+    const { from, to } = this.view.state.selection.main;
+    return { start: from, end: to };
+  }
+  setSelection(start: number, end = start) {
+    const max = this.view.state.doc.length;
+    this.view.dispatch({ selection: EditorSelection.single(Math.min(start, max), Math.min(end, max)) });
+  }
+  focus() {
+    this.view.contentDOM.focus({ preventScroll: true });
+  }
+  revealOffset(offset: number, below = 96) {
+    const at = Math.min(offset, this.view.state.doc.length);
+    const box = this.view.scrollDOM;
+    const r = this.view.coordsAtPos(at);
+    const bottom = box.getBoundingClientRect().bottom;
+    if (r && r.top > box.getBoundingClientRect().top + 48) {
+      if (r.bottom > bottom - below) box.scrollTop += r.bottom - bottom + below + 64;
+    } else this.view.dispatch({ effects: EditorView.scrollIntoView(at, { y: "nearest", yMargin: 120 }) });
+  }
+  setSpellcheck(on: boolean) {
+    this.view.contentDOM.spellcheck = on;
+  }
+}
