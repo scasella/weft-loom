@@ -37,6 +37,7 @@ const END = "inset(-4px round 99px)";
 function useSlide(value: string, slides: boolean) {
   const trough = useRef<HTMLSpanElement>(null);
   const was = useRef<HTMLElement | null>(null);
+  const last = useRef<Animation | null>(null);
   useLayoutEffect(() => {
     if (!slides) return;
     const key = trough.current!.querySelector<HTMLElement>('[aria-pressed="true"]');
@@ -45,11 +46,16 @@ function useSlide(value: string, slides: boolean) {
     if (!key || !from || from === key || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const left = from.offsetLeft - key.offsetLeft;
     const right = key.offsetWidth - from.offsetWidth - left;
-    key.animate(
+    const slide = key.animate(
       // In the round end its shadow is cut to the shape of the groove.
       [{ left: `${left}px`, right: `${right}px`, ...(from.nextElementSibling ? {} : { clipPath: END }) }, { left: "0px", right: "0px" }],
       { duration: 170, easing: "cubic-bezier(0.33, 1, 0.68, 1)", pseudoElement: "::before" },
     );
+    const groove = trough.current!;
+    const done = () => void (last.current === slide && groove.removeAttribute("data-sliding"));
+    last.current = slide;
+    groove.setAttribute("data-sliding", "");
+    slide.finished.then(done, done);
   }, [value, slides]);
   return trough;
 }

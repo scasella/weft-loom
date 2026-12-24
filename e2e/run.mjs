@@ -772,6 +772,7 @@ const scenarios = {
         assert.ok(frames.at(-1).t < 300, `${l}: over after ${frames.at(-1).t} ms`);
         assert.equal(late, 0, `${l}: then nothing is drawn`);
       }
+      assert.equal(await p.evaluate(() => document.querySelectorAll("[data-sliding]").length), 0, "the key has arrived");
 
       // Whatever comes in between, the page ends up as if it had been opened that way.
       const rest = () => p.evaluate(() => window.__rest());
